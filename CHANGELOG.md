@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.2
+
+- Fixed: links that open a new window did nothing when opened with the gamepad, even with *Stay on this site* turned off.
+- Gamepad control now also works on the pages you reach from such a site, and Select brings you back to it. Sign-in pages of Google, Apple, Microsoft and others are left out.
+- Fixed: Select + Start did not close Luna when its controls were turned on.
+- Amazon Luna is built in. If you added it yourself, your shortcut and sign-in stay.
+- In game streaming the gamepad controls the menus and belongs to the game while you play.
+- *Use controls* and *Stay on this site* are now in the settings of every service, and controls start turned on.
+- The browser is chosen for all services at once again, under Browser & privacy.
+
 ## 1.6.1
 
 - Fixed: games loaded forever in Chromium, because ungoogled-chromium keeps WebRTC from connecting directly. This is now allowed for game streaming only.

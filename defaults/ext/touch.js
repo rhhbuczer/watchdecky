@@ -57,3 +57,14 @@ globalThis.watchDeckyTouch = ({ off, keep, start, end } = {}) => {
   }, true);
   for (const t of ['dragstart', 'selectstart']) addEventListener(t, (e) => { if (drag) e.preventDefault(); }, true);
 };
+
+// There are no tabs to switch between, so where a site may lead anywhere, its links open in the same window.
+if (window === top && globalThis.watchDeckySite?.blockLinks === false) {
+  addEventListener('click', (e) => {
+    const link = e.composedPath().find((n) => n.localName === 'a' && n.href);
+    if (!link?.target || /^_(self|top|parent)$/.test(link.target)) return;
+    const { target } = link;
+    link.target = '_self';
+    setTimeout(() => { link.target = target; });
+  }, true);
+}

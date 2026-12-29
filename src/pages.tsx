@@ -36,8 +36,8 @@ const Row = ({ children }: { children: ReactNode }) => <PanelSectionRow>{childre
 
 const GROUPS: { kind: Kind; title: string; add: string; hint: string }[] = [
   { kind: "video", title: "Video streaming", add: "Add a video service", hint: "Any video site, for example a local streaming service." },
-  { kind: "game", title: "Game streaming", add: "Add a game service", hint: "For example Amazon Luna. The gamepad goes straight to the game." },
-  { kind: "web", title: "Regular websites", add: "Add a website", hint: "For touch. To use the gamepad, turn on video mode in its settings." },
+  { kind: "game", title: "Game streaming", add: "Add a game service", hint: "For cloud gaming in the browser. The gamepad belongs to the game while you play." },
+  { kind: "web", title: "Regular websites", add: "Add a website", hint: "For example Reddit or a news site." },
 ];
 
 const square = { width: 44, minWidth: 0, height: 40, padding: 0, display: "flex", alignItems: "center", justifyContent: "center" };
@@ -93,7 +93,7 @@ function shortcuts(st: Status): [ReactNode, string, string?][] {
     ["Select", "start page of the service", "start page of the service"],
     ["Start", "pause and play, hold to close", "pause and play, hold to close"],
     ["Select + Start", "Close at once."],
-    ["In games and on websites", "The gamepad belongs to the site. Hold Select + Start to close."],
+    ["While you play a game", "The gamepad belongs to the game. Hold Select + Start to close."],
     [<>Steam + {left}</>, "Steam keyboard, for signing in and other text."],
   ];
 }
@@ -131,7 +131,7 @@ function Controls({ st, busy }: PageProps) {
       </PanelSection>
       <PanelSection title="Closing">
         <Row>
-          <DropdownItem label="Hold Start to close" description="Select + Start closes at once. In games and on websites, hold both this long." disabled={busy} selectedOption={st.closeMs}
+          <DropdownItem label="Hold Start to close" description="Select + Start closes at once. In game streaming, hold both this long." disabled={busy} selectedOption={st.closeMs}
             rgOptions={[{ data: 700, label: "Short (0.7 s)" }, { data: 1500, label: "Normal (1.5 s)" }, { data: 3000, label: "Long (3 s)" }]}
             onChange={(o) => run(() => api.setCloseMs(o.data))} />
         </Row>
@@ -204,20 +204,17 @@ function BrowserPage({ st, busy, working }: PageProps) {
     <>
       <PanelSection title="Browser">
         <Row>
-          <DropdownItem label="Browser" description="Used by every service that has no other choice in its settings. Google Chrome needs a one-time setup in Desktop Mode." disabled={busy || working} selectedOption={st.engine}
+          <DropdownItem label="Browser" description="For all services. Try Google Chrome if a site does not work. It has its own sign-ins and needs a one-time setup in Desktop Mode." disabled={busy || working} selectedOption={st.engine}
             rgOptions={[{ data: "chromium", label: "Chromium (ungoogled)" }, { data: "chrome", label: "Google Chrome" }]}
             onChange={(o) => run(() => api.setEngine(o.data))} />
         </Row>
-        <Row><ButtonItem layout="below" disabled={busy || working} onClick={() => prepare(st.engine)}>{st.engines.find((e) => e.id === st.engine)?.ready ? "Update browser" : "Install browser"}</ButtonItem></Row>
+        <Row><ButtonItem layout="below" disabled={busy || working} onClick={prepare}>{st.ready ? "Update browser" : "Install browser"}</ButtonItem></Row>
       </PanelSection>
       <PanelSection title="Privacy">
         <Row>
-          <ToggleField label="Block ads that open other pages" description="For the built-in services. Your own sites have their own switch. Sign-in and payment pages still open." checked={st.blockLinks} onChange={(v) => run(() => api.setBlockLinks(v))} />
-        </Row>
-        <Row>
           <ButtonItem layout="below" disabled={busy} description="Deletes cookies and all other browsing data of WatchDecky." onClick={() => showModal(
             <ConfirmModal strTitle="Sign out everywhere?" strOKButtonText="Delete data"
-              strDescription={`You will have to sign in to every service again.${st.engines.some((e) => e.id === "chrome") ? " Chrome also needs its setup in Desktop Mode again." : ""}`}
+              strDescription={`You will have to sign in to every service again.${st.engine === "chrome" ? " Chrome also needs its setup in Desktop Mode again." : ""}`}
               onOK={() => run(async () => { await api.clearData(); say("All browsing data deleted."); })} />)}>Sign out and delete data</ButtonItem>
         </Row>
       </PanelSection>

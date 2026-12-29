@@ -2,7 +2,7 @@ import { definePlugin, routerHook } from "@decky/api";
 import { ButtonItem, DialogButton, Field, Focusable, Navigation, PanelSection, PanelSectionRow, showModal, staticClasses } from "@decky/ui";
 import { useEffect } from "react";
 import { api, guard, say } from "./api";
-import { AboutModal, BROWSERS } from "./modals";
+import { AboutModal } from "./modals";
 import { NEWS, isNews } from "./news";
 import { ROUTE, Settings } from "./pages";
 import { adoptShortcuts, launch } from "./steam";
@@ -31,8 +31,6 @@ function Panel() {
     if (!s.aboutSeen) showModal(<AboutModal repo={s.repo} />);
   }), []);
   if (!st) return <PanelSection title="Loading…" />;
-  const missing = st.engines.find((e) => !e.ready)?.id;
-  const installed = st.engines.some((e) => e.ready);
   const mine = inLibrary(st);
 
   return (
@@ -50,19 +48,17 @@ function Panel() {
       )}
       {job?.running ? (
         <PanelSection title="Please wait"><PanelSectionRow><Field label={job.text} /></PanelSectionRow></PanelSection>
-      ) : missing ? (
-        <PanelSection title={installed ? "One browser is missing" : "Get started"}>
+      ) : !st.ready ? (
+        <PanelSection title="Get started">
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={() => prepare(missing)} description={missing === "chrome"
-              ? "Installs Google Chrome from Flathub."
-              : "Installs ungoogled-chromium from Flathub, and Google's proprietary Widevine module from Google, which paid services need to play video."}>
-              {installed ? `Install ${BROWSERS[missing]}` : "Install browser"}
-            </ButtonItem>
+            <ButtonItem layout="below" onClick={prepare} description={st.engine === "chromium"
+              ? "Installs ungoogled-chromium from Flathub, and Google's proprietary Widevine module from Google, which paid services need to play video."
+              : "Installs Google Chrome from Flathub."}>Install browser</ButtonItem>
           </PanelSectionRow>
         </PanelSection>
-      ) : st.engines.some((e) => !e.extension) ? (
+      ) : !st.extension ? (
         <PanelSection title="One more step">
-          <PanelSectionRow><Field label="Finish in Desktop Mode" description={'Open "WatchDecky Setup" from the application menu and follow the pictures. Google Chrome needs this once.'} /></PanelSectionRow>
+          <PanelSectionRow><Field label="Finish in Desktop Mode" description={'Open "WatchDecky Setup" from the application menu and follow the pictures.'} /></PanelSectionRow>
           <PanelSectionRow><ButtonItem layout="below" onClick={refresh}>Check again</ButtonItem></PanelSectionRow>
         </PanelSection>
       ) : null}
@@ -78,7 +74,7 @@ function Panel() {
 
       {job?.error && <PanelSection><PanelSectionRow><Field label="Something went wrong" description={job.error} /></PanelSectionRow></PanelSection>}
 
-      {installed && (
+      {st.ready && (
         <PanelSection title="Watch">
           {mine.map((s) => (
             <PanelSectionRow key={s.id}>

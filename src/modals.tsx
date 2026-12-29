@@ -1,8 +1,8 @@
-import { ButtonItem, ConfirmModal, Field, TextField, ToggleField, showModal } from "@decky/ui";
+import { ButtonItem, ConfirmModal, TextField, ToggleField, showModal } from "@decky/ui";
 import { type ReactNode, useState } from "react";
 import { type Browser, type Engine, type Kind, type Service, api, guard, say } from "./api";
 import { removeCollection, removeFromLibrary } from "./steam";
-import { prepare, removeService, run, useStore } from "./store";
+import { removeService, run, useStore } from "./store";
 
 export function About({ repo }: { repo: string }) {
   const head = { fontWeight: 700, margin: "12px 0 4px" };
@@ -15,8 +15,8 @@ export function About({ repo }: { repo: string }) {
         Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons.
       </div>
       <div style={{ marginTop: 6 }}>
-        On a site of your own that may leave its address, closing with Select + Start works on every page you reach from it. For that,
-        WatchDecky watches those two buttons there, and your finger for scrolling on websites. It does not read the pages.
+        Where Stay on this site is off, gamepad control also runs on the pages you reach from there, except on the sign-in pages of
+        Google, Apple, Microsoft and others.
       </div>
       <div style={{ marginTop: 6 }}>
         Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
@@ -90,8 +90,8 @@ export function FormModal({ title, ok, children, valid, submit, closeModal }: {
 
 const ADD: Record<Kind, [title: string, note: string]> = {
   video: ["Add a video service", "WatchDecky controls this site with your gamepad."],
-  game: ["Add a game service", "Your gamepad goes straight to the site. Hold Select + Start to close it."],
-  web: ["Add a website", "Use the touchscreen to get around. Hold Select + Start to close it."],
+  game: ["Add a game service", "The gamepad controls the menus, and belongs to the game while you play. Hold Select + Start to close."],
+  web: ["Add a website", "WatchDecky controls this site with your gamepad. Touch works as well."],
 };
 
 export function AddModal({ kind, closeModal, done }: { kind: Kind; closeModal?: () => void; done: (s: Service) => void }) {
@@ -110,30 +110,15 @@ export function AddModal({ kind, closeModal, done }: { kind: Kind; closeModal?: 
 
 /** The settings of one service. Every switch takes effect the next time it is opened. */
 export function SiteModal({ id, closeModal }: { id: string; closeModal?: () => void }) {
-  const { st, busy, job } = useStore();
+  const { st, busy } = useStore();
   const s = st?.services.find((x) => x.id === id);
   if (!st || !s) return null;
-  const chrome = st.engines.find((e) => e.id === "chrome");
-  const inChrome = s.engine === "chrome";
   return (
     <ConfirmModal strTitle={s.name} strOKButtonText="Done" bAlertDialog closeModal={closeModal} onOK={closeModal} onCancel={closeModal}>
-      {s.custom && s.kind !== "video" && (
-        <ToggleField label="Use controls (video mode)" description="The gamepad moves between things on the page."
-          checked={s.controls} disabled={busy} onChange={(on) => run(() => api.setCustom(id, "controls", on))} />
-      )}
-      {s.custom && (
-        <ToggleField label="Stay on this site" description="Blocks links and ads that lead to other sites."
-          checked={s.stay} disabled={busy} onChange={(on) => run(() => api.setCustom(id, "stay", on))} />
-      )}
-      <ToggleField label="Use Google Chrome" description="A separate browser: you sign in again there. Needs a one-time setup in Desktop Mode."
-        checked={inChrome} disabled={busy || job?.running} onChange={(on) => run(() => api.setBrowser(id, on ? "chrome" : "chromium"))} />
-      {inChrome && job?.running && <Field label={job.text} />}
-      {inChrome && !job?.running && !chrome?.ready && (
-        <ButtonItem layout="below" disabled={busy} onClick={() => prepare("chrome")}>Install Google Chrome</ButtonItem>
-      )}
-      {inChrome && chrome?.ready && !chrome.extension && (
-        <Field label="Finish in Desktop Mode" description={'Open "WatchDecky Setup" from the application menu and follow the pictures.'} />
-      )}
+      <ToggleField label="Use controls" description={s.kind === "game" ? "For the menus. While you play, the gamepad belongs to the game." : "Without them, use the touchscreen, and hold Select + Start to close."}
+        checked={s.controls} disabled={busy} onChange={(on) => run(() => api.setOption(id, "controls", on))} />
+      <ToggleField label="Stay on this site" description="Blocks links and ads that lead to other sites. Sign-in and payment pages still open."
+        checked={s.stay} disabled={busy} onChange={(on) => run(() => api.setOption(id, "stay", on))} />
       {s.custom && (
         <ButtonItem label="Remove this site" description={s.url} disabled={busy} onClick={() => showModal(
           <ConfirmModal strTitle={`Remove ${s.name}?`} strOKButtonText="Remove" bDestructiveWarning

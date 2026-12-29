@@ -1,5 +1,5 @@
-// For games and regular websites: the gamepad belongs to the page. This script only waits for
-// Select + Start to be held, which closes the browser. It reads nothing from the page.
+// For games, and wherever gamepad control is off: this script only waits for Select + Start to be held,
+// which closes the browser. It reads nothing from the page.
 (() => {
   'use strict';
   globalThis.watchDeckyTouch?.({ off: () => !!document.fullscreenElement }); // on websites only, see touch.js

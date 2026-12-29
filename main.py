@@ -40,21 +40,26 @@ DEFAULT_CONFIRM = "right" if RETRO else "bottom"
 DEFAULT_STYLE = "retro" if RETRO else "xbox"
 CONFIRM = ("bottom", "right")
 STYLES = ("retro", "xbox", "playstation")
-# Kinds of own sites, and how their switches start: gamepad control (always on for video), stay on this site.
-KINDS = {"video": (True, True), "game": (False, False), "web": (False, False)}
+# Kinds of services, and how their switches start: gamepad control, stay on this site.
+KINDS = {"video": (True, True), "game": (True, False), "web": (True, False)}
 GUIDE_REV = 5  # raise it when everyone should see the guide again
 REPO = "rhhbuczer/watchdecky"
 
 AMAZON = ["com", "co.uk", "de", "fr", "it", "es", "ca", "co.jp", "com.au", "com.br", "in"]
-# id, name, address, SteamGridDB search term, sites on which the extension may run
+# id, name, address, SteamGridDB search term, sites on which the extension may run, kind
 BUILTIN = [
-    ("youtube", "YouTube", "https://www.youtube.com/", "YouTube", ["*://*.youtube.com/*"]),
-    ("netflix", "Netflix", "https://www.netflix.com/browse", "Netflix", ["*://*.netflix.com/*"]),
-    ("hbomax", "HBO Max", "https://play.hbomax.com/", "HBO Max", ["*://*.hbomax.com/*", "*://*.max.com/*"]),
+    ("youtube", "YouTube", "https://www.youtube.com/", "YouTube", ["*://*.youtube.com/*"], "video"),
+    ("netflix", "Netflix", "https://www.netflix.com/browse", "Netflix", ["*://*.netflix.com/*"], "video"),
+    ("hbomax", "HBO Max", "https://play.hbomax.com/", "HBO Max", ["*://*.hbomax.com/*", "*://*.max.com/*"], "video"),
     ("prime", "Prime Video", "https://www.primevideo.com/", "Amazon Prime Video",
-     ["*://*.primevideo.com/*"] + [f"*://www.amazon.{t}/{p}/*" for t in AMAZON for p in ("gp/video", "Amazon-Video")]),
-    ("disney", "Disney+", "https://www.disneyplus.com/", "Disney+", ["*://*.disneyplus.com/*"]),
+     ["*://*.primevideo.com/*"] + [f"*://www.amazon.{t}/{p}/*" for t in AMAZON for p in ("gp/video", "Amazon-Video")], "video"),
+    ("disney", "Disney+", "https://www.disneyplus.com/", "Disney+", ["*://*.disneyplus.com/*"], "video"),
+    ("luna", "Amazon Luna", "https://luna.amazon.com/", "Amazon Luna", ["*://luna.amazon.com/*"], "game"),
 ]
+# Pages where people type passwords for other services. Gamepad control never runs there.
+SIGN_IN = ["*://accounts.google.com/*", "*://appleid.apple.com/*", "*://idmsa.apple.com/*", "*://login.live.com/*",
+           "*://login.microsoftonline.com/*", "*://*.facebook.com/login*", "*://github.com/login*", "*://*.paypal.com/*"] + [
+           f"*://www.amazon.{t}/ap/*" for t in AMAZON + ["pl", "nl", "se", "com.be", "com.mx"]]
 # Built into early versions of VOD Pad; kept as custom services for people who used them.
 RETIRED = {
     "tvpvod": ("TVP VOD", "https://vod.tvp.pl/"),
@@ -132,10 +137,9 @@ class Plugin:
         self.task = None
         self.removed = False
         self.update_cache = (0, None)
-        self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True,
-                    "block_links": True, "adopt": False,
+        self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True, "adopt": False,
                     "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False, "news_seen": "",
-                    "browser_for": {}}
+                    "alias": {}}
         try:
             self.cfg.update(json.loads(SETTINGS.read_text("utf-8")))
         except FileNotFoundError:
@@ -169,10 +173,29 @@ class Plugin:
         for sid, (name, url) in RETIRED.items():
             if sid in self.cfg["appids"] and sid not in known:
                 self.cfg["custom"].append({"id": sid, "name": name, "url": url})
-        for c in self.cfg["custom"]:  # up to version 1.5 all of them were video sites, with one switch for blocking
+        # Up to version 1.5 all own sites were video sites, and up to 1.6.1 one switch blocked links for all built-in services.
+        stay = self.cfg.pop("block_links", True)
+        for c in self.cfg["custom"]:
             if c.get("kind") not in KINDS:
-                c.update(kind="video", controls=True, stay=self.cfg["block_links"])
+                c.update(kind="video", controls=True, stay=stay)
+        self.cfg.pop("browser_for", None)
+        if "options" not in self.cfg:
+            self.cfg["options"] = {} if stay else {b[0]: {"stay": False} for b in BUILTIN if b[5] == "video"}
+            for c in self.cfg["custom"]:
+                c["controls"] = True
+            self._own_luna()
         self._save()
+
+    def _own_luna(self):
+        """Luna is built in since version 1.6.2. One that was added by hand becomes that, and its shortcut keeps working."""
+        own = [c for c in self.cfg["custom"] if (urlsplit(c["url"]).hostname or "").startswith("luna.amazon.")]
+        if own:
+            own = next((c for c in own if c["id"] in self.cfg["appids"]), own[0])
+            self.cfg["custom"].remove(own)
+            self.cfg["alias"][own["id"]] = "luna"
+            self.cfg["options"]["luna"] = {"stay": own["stay"]}
+            if own["id"] in self.cfg["appids"]:
+                self.cfg["appids"]["luna"] = self.cfg["appids"].pop(own["id"])
 
     def _adopt(self):
         """Takes over settings, sign-ins and Widevine from a former name. The panel then moves the shortcuts."""
@@ -210,15 +233,13 @@ class Plugin:
             return
         write(SETTINGS, json.dumps(self.cfg, ensure_ascii=False, indent=1))
 
-    def _all(self):
-        return [b[:3] for b in BUILTIN] + [(c["id"], c["name"], c["url"]) for c in self.cfg["custom"]]
-
-    def _engine(self, sid):
-        """The browser of one service: its own choice, or the one from the settings."""
-        return self.cfg["browser_for"].get(sid, self.cfg["engine"])
-
-    def _engines(self):
-        return [e for e in ENGINES if e == self.cfg["engine"] or e in self.cfg["browser_for"].values()]
+    def _services(self):
+        """Every service with its settings."""
+        for sid, name, url, _, _, kind in BUILTIN:
+            yield {"id": sid, "name": name, "url": url, "kind": kind, "custom": False,
+                   **dict(zip(("controls", "stay"), KINDS[kind])), **self.cfg["options"].get(sid, {})}
+        for c in self.cfg["custom"]:
+            yield {**c, "custom": True}
 
     @property
     def _src(self):
@@ -241,45 +262,46 @@ class Plugin:
         self._engine_files()
 
     def _sites(self):
-        """Service addresses, and extension manifests limited to what each site needs. launch.sh puts the right one in place."""
-        for sid, _, url in self._all():
-            write(SITES / f"{sid}.url", url + "\n")
+        """Service addresses, and extension manifests limited to what each service needs. launch.sh puts the right one in place."""
         base = json.loads((self._src / "ext/manifest.json").read_text("utf-8"))
         base["version"] = self._version()  # a new version makes the browser drop its cached service worker
-        control = base["content_scripts"]
-        control[0]["matches"] = sorted({m for b in BUILTIN for m in b[4]} |
-                                       {m for c in self.cfg["custom"] if c["controls"] for m in match_patterns(c["url"])})
+        control, player = base["content_scripts"]
+        everywhere = ["*://*/*"]
+        own = {b[0]: b[4] for b in BUILTIN} | {c["id"]: match_patterns(c["url"]) for c in self.cfg["custom"]}
+        services = list(self._services())
+        control["matches"] = sorted({m for s in services if s["controls"] for m in own[s["id"]]}) or own["youtube"]
         for path in (EXT / "manifest.json", DIR / "manifest.json"):
             write(path, json.dumps(base, indent=2))
-        for path in (EXT / "site.json", DIR / "site.json"):
-            write(path, "{}\n")
-        for c in self.cfg["custom"]:
-            write(SITES / f"{c['id']}.site.json", json.dumps({"blockLinks": c["stay"], "controls": c["controls"], "kind": c["kind"]}) + "\n")
-            special = SITES / f"{c['id']}.manifest.json"
-            if c["controls"] and c["stay"]:
-                special.unlink(missing_ok=True)
-                continue
-            own = match_patterns(c["url"])
-            # Closing has to work wherever the site leads. It is all that runs there, plus finger scrolling on websites.
-            close = {"matches": own if c["stay"] else ["*://*/*"], "run_at": "document_idle",
-                     "js": ["config.js"] + ["touch.js"] * (c["kind"] == "web") + ["close.js"]}
-            if c["controls"]:
-                close["exclude_matches"] = own
-            write(special, json.dumps({**base, "content_scripts": [{**control[0], "matches": own}] * c["controls"] + [close]}, indent=2))
+        write(DIR / "site.json", "{}\n")
+        shutil.rmtree(SITES, ignore_errors=True)
+        for s in services:
+            name = SITES / s["id"]
+            write(name.with_suffix(".url"), s["url"] + "\n")
+            write(name.with_suffix(".site.json"), json.dumps(
+                {"blockLinks": s["stay"], "controls": s["controls"], "kind": s["kind"], "url": s["url"]}) + "\n")
+            if s["controls"] and s["stay"] and s["kind"] != "game":
+                continue  # the common manifest fits
+            # Closing has to work wherever the site leads. Without gamepad control, that and finger scrolling is all that runs.
+            close = {"run_at": "document_idle", "js": ["config.js", "site.js"] + ["touch.js"] * (s["kind"] != "game") + ["close.js"]}
+            where = own[s["id"]] if s["stay"] else everywhere
+            if s["controls"]:
+                scripts = [{**control, "matches": where, "exclude_matches": SIGN_IN}, player,
+                           # In games it runs next to the gamepad control and does all the closing, whatever the other scripts do.
+                           {**close, "matches": where if s["kind"] == "game" else SIGN_IN}]
+            else:
+                scripts = [{**close, "matches": where}]
+            write(name.with_suffix(".manifest.json"), json.dumps({**base, "content_scripts": scripts}, indent=2))
+        for old, new in self.cfg["alias"].items():
+            write(SITES / f"{old}.alias", new + "\n")
 
     def _engine_files(self):
         write(DIR / "engine", self.cfg["engine"] + "\n")
-        for sid, _, _ in self._all():
-            if sid in self.cfg["browser_for"]:
-                write(SITES / f"{sid}.engine", self.cfg["browser_for"][sid] + "\n")
-            else:
-                (SITES / f"{sid}.engine").unlink(missing_ok=True)
-        config = json.dumps({"blockLinks": self.cfg["block_links"], "epoch": self.cfg["epoch"], "closeMs": self.cfg["close_ms"],
+        config = json.dumps({"epoch": self.cfg["epoch"], "closeMs": self.cfg["close_ms"],
                              "confirm": self.cfg["confirm"], "style": self.cfg["style"], "rev": self.cfg["rev"]})
         write(EXT / "config.json", config)  # for the service worker
         write(EXT / "config.js", f"globalThis.watchDeckyConfig = {config};\n")  # for the pages
         write(DIR / "buttons", f"confirm={self.cfg['confirm']}&style={self.cfg['style']}&hold={self.cfg['close_ms']}\n")  # for the guide
-        if "chrome" in self._engines():
+        if self.cfg["engine"] == "chrome":
             write(SETUP, "[Desktop Entry]\nType=Application\nName=WatchDecky Setup\n"
                          f'Exec="{DIR}/launch.sh" --setup\nIcon={ENGINES['chrome']}\nTerminal=false\nCategories=AudioVideo;\n', 0o644)
         else:
@@ -342,20 +364,22 @@ class Plugin:
                 browser = await self._browser_ok(engine)
             except Exception:
                 decky.logger.exception("flatpak info")
-        return {"id": engine, "ready": browser and (engine == "chrome" or bool(self._widevine())), "extension": self._extension_ok(engine)}
+        return {"ready": browser and (engine == "chrome" or bool(self._widevine())), "extension": self._extension_ok(engine)}
 
     # ---------- called by the panel ----------
 
     async def status(self):
         self._take_choice()
+        engine = await self._engine_status(self.cfg["engine"])
         return {
-            "engines": [await self._engine_status(e) for e in self._engines()],
+            **engine,
+            # What the panel of versions up to 1.6.1 asks for. It is still open for a moment after an update.
+            "browser": engine["ready"], "drm": engine["ready"], "engines": [{"id": self.cfg["engine"], **engine}],
             "job": self.job,
             "engine": self.cfg["engine"],
             "scale": self.cfg["scale"],
             "artKey": "own" if self.cfg["sgdb_key"] else "built-in" if self._release().get("sgdb_key") else "",
             "adopt": self.cfg["adopt"],
-            "blockLinks": self.cfg["block_links"],
             "confirm": self.cfg["confirm"],
             "style": self.cfg["style"],
             "closeMs": self.cfg["close_ms"],
@@ -368,9 +392,7 @@ class Plugin:
             "script": str(DIR / "launch.sh"),
             "dir": str(DIR),
             "services": [
-                {"kind": "video", "controls": True, "stay": self.cfg["block_links"], **c,
-                 "custom": custom, "engine": self._engine(c["id"]), "appid": self.cfg["appids"].get(c["id"])}
-                for custom, c in [(False, dict(zip(("id", "name", "url"), b))) for b in BUILTIN] + [(True, c) for c in self.cfg["custom"]]
+                {**s, "appid": self.cfg["appids"].get(s["id"])} for s in self._services()
             ],
         }
 
@@ -381,16 +403,6 @@ class Plugin:
         if engine not in ENGINES or self.job["running"]:
             raise ValueError("Cannot switch the browser right now")
         self.cfg["engine"] = engine
-        self._save()
-        self._engine_files()
-
-    async def set_browser(self, sid, engine):
-        """Gives one service a browser of its own choice."""
-        if engine not in ENGINES or all(s[0] != sid for s in self._all()):
-            raise ValueError("Unknown browser")
-        self.cfg["browser_for"].pop(sid, None)
-        if engine != self.cfg["engine"]:
-            self.cfg["browser_for"][sid] = engine
         self._save()
         self._engine_files()
 
@@ -449,24 +461,16 @@ class Plugin:
         self.cfg["news_seen"] = self._version()
         self._save()
 
-    async def set_block_links(self, on):
-        self.cfg["block_links"] = bool(on)
-        self._save()
-        self._engine_files()
-
     async def set_updates(self, on):
         self.cfg["updates"] = bool(on)
         self._save()
 
-    async def prepare(self, engine=None):
+    async def prepare(self, _=None):
         """Installs or updates a browser and, for Chromium, the Widevine module."""
-        engine = engine or self.cfg["engine"]
-        if engine not in ENGINES:
-            raise ValueError("Unknown browser")
         if self.job["running"]:
             return
         self.job = {"running": True, "text": "Starting…", "error": ""}
-        self.task = asyncio.create_task(self._prepare(engine))
+        self.task = asyncio.create_task(self._prepare(self.cfg["engine"]))
 
     async def _prepare(self, engine):
         app = ENGINES[engine]
@@ -516,11 +520,15 @@ class Plugin:
         self._sites()
         return item
 
-    async def set_custom(self, sid, option, on):
-        """Changes one switch of an own site. Applies the next time it is opened."""
-        item = next(c for c in self.cfg["custom"] if c["id"] == sid)
-        if option not in ("controls", "stay") or (option == "controls" and item["kind"] == "video"):
+    async def set_option(self, sid, option, on):
+        """Changes one switch of a service. Applies the next time it is opened."""
+        if option not in ("controls", "stay"):
             raise ValueError("This cannot be changed")
+        item = next((c for c in self.cfg["custom"] if c["id"] == sid), None)
+        if item is None:
+            if all(b[0] != sid for b in BUILTIN):
+                raise ValueError("Unknown service")
+            item = self.cfg["options"].setdefault(sid, {})
         item[option] = bool(on)
         self._save()
         self._sites()
@@ -529,12 +537,8 @@ class Plugin:
         if any(c["id"] == sid for c in self.cfg["custom"]):
             self.cfg["custom"] = [c for c in self.cfg["custom"] if c["id"] != sid]
             self.cfg["appids"].pop(sid, None)
-            self.cfg["browser_for"].pop(sid, None)
             self._save()
             self._sites()
-            self._engine_files()
-            for end in ("url", "engine", "site.json", "manifest.json"):
-                (SITES / f"{sid}.{end}").unlink(missing_ok=True)
             shutil.rmtree(DIR / "art" / sid, ignore_errors=True)
 
     async def set_appid(self, sid, appid):
@@ -602,7 +606,7 @@ class Plugin:
     async def artwork(self, sid):
         """Artwork for one service: SteamGridDB images as {kind: {data, type}}, the icon as a file path,
         and the site's own icon as "site" if there is no cover from SteamGridDB."""
-        service = next(s for s in self._all() if s[0] == sid)
+        service = next(s for s in self._services() if s["id"] == sid)
         builtin = next((b for b in BUILTIN if b[0] == sid), None)
         dest = str(DIR / "art" / sid)
         read = lambda p: {"data": base64.b64encode(Path(p).read_bytes()).decode(), "type": Path(p).suffix[1:]}
@@ -610,14 +614,14 @@ class Plugin:
         out = {}
         if key:
             try:
-                res = await self._helper("art", {"key": key, "query": builtin[3] if builtin else service[1],
+                res = await self._helper("art", {"key": key, "query": builtin[3] if builtin else service["name"],
                                                  "loose": bool(builtin), "dest": dest}, timeout=120)
                 out = {k: {"path": p} if k == "icon" else read(p) for k, p in res["files"].items()}
             except Exception as e:
                 out["error"] = str(e) or type(e).__name__
         if "grid" not in out:
             try:
-                if file := (await self._helper("site", {"url": service[2], "dest": dest}, timeout=60))["file"]:
+                if file := (await self._helper("site", {"url": service["url"], "dest": dest}, timeout=60))["file"]:
                     out["site"] = read(file)
                     if "icon" not in out and file.endswith((".png", ".jpg", ".ico")):
                         out["icon"] = {"path": file}

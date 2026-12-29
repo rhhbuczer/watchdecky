@@ -7,9 +7,10 @@ umask 077
 DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 ID="${1:?service id required}"
 [[ "$ID" == --setup || "$ID" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "Invalid service id" >&2; exit 1; }
+[[ -e "$DIR/services/$ID.alias" ]] && ID="$(cat -- "$DIR/services/$ID.alias")" # an own site that is built in now
 unset LD_PRELOAD LD_LIBRARY_PATH
 
-ENGINE="$(cat -- "$DIR/services/$ID.engine" 2>/dev/null || cat -- "$DIR/engine" 2>/dev/null || echo chromium)"
+ENGINE="$(cat -- "$DIR/engine" 2>/dev/null || echo chromium)"
 [[ "$ID" == --setup ]] && ENGINE=chrome
 SCALE="$(cat -- "$DIR/scale" 2>/dev/null || echo 1.5)"
 [[ "$SCALE" =~ ^[0-9](\.[0-9]+)?$ ]] || SCALE=1.5
@@ -54,6 +55,7 @@ for FILE in manifest site; do
   [[ -e "$FROM" ]] || FROM="$DIR/$FILE.json"
   cp -- "$FROM" "$DIR/extension/$FILE.json" || exit 1
 done
+printf 'globalThis.watchDeckySite = %s;\n' "$(cat -- "$DIR/extension/site.json")" > "$DIR/extension/site.js"
 
 mkdir -p "$PROFILE/Default"
 chmod 700 "$PROFILE"
@@ -82,6 +84,8 @@ else
 fi
 # Games are streamed over WebRTC. ungoogled-chromium keeps that from connecting directly, so a game would load forever.
 grep -qs '"kind": "game"' -- "$DIR/services/$ID.site.json" && ARGS+=(--webrtc-ip-handling-policy=default)
+# Browsers do not take a gamepad press for a click and would block the windows it opens. Only where the site may lead anywhere.
+grep -qs '"blockLinks": false' -- "$DIR/services/$ID.site.json" && ARGS+=(--disable-popup-blocking)
 [[ "$ID" == --setup ]] || ARGS+=(--ozone-platform=x11 --kiosk --force-device-scale-factor="$SCALE")
 
 # /run/udev: without it the sandboxed browser cannot see gamepads.

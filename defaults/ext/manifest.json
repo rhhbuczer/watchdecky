@@ -16,6 +16,7 @@
       "run_at": "document_idle",
       "js": [
         "config.js",
+        "site.js",
         "keyboard.js",
         "touch.js",
         "nav.js"

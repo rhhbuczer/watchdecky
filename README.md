@@ -51,18 +51,17 @@ Touch works as well: tap to open, swipe to scroll.
 
 ## Your own sites
 
-Add them under **Settings → Services**, in one of three groups:
+Add them under **Settings → Services**, in one of three groups. Amazon Luna is already there.
 
 | | Video streaming | Game streaming | Regular websites |
 |---|---|---|---|
-| Meant for | Video sites | Cloud gaming in the browser | Everything else, by touch |
-| Use controls (video mode) | Always on | Off, the gamepad belongs to the game | Off |
+| Use controls | On | On, for the menus | On |
 | Stay on this site | On | Off | Off |
-| To close | Hold Start, or Select + Start | Hold Select + Start | Hold Select + Start |
+| To close | Hold Start, or Select + Start | Hold Select + Start | Hold Start, or Select + Start |
 
-Every service has a tick, which puts it into your Steam library, and a gear with its settings. They apply the next time you open it.
+While you play a game, the gamepad belongs to the game. With *Use controls* off, use the touchscreen, and hold Select + Start to close.
 
-**Use Google Chrome** in those settings moves a single service to Chrome, for sites that do not work in Chromium. Chrome keeps its own sign-ins and needs its one-time setup in Desktop Mode.
+Every service has a tick, which puts it into your Steam library, and a gear with these switches. They apply the next time you open it.
 
 ## Good to know
 
@@ -80,7 +79,7 @@ See [SECURITY.md](SECURITY.md) for how your data is handled.
 
 Made by buczer with extensive help from Claude AI. Free and open source, provided as is. Use it at your own risk.
 
-**Your data.** WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons. On a site of your own that may leave its address, closing with Select + Start works on every page you reach from it; for that, WatchDecky watches those two buttons there, and your finger for scrolling on websites, but does not read the pages. Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
+**Your data.** WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons. Where *Stay on this site* is off, gamepad control also runs on the pages you reach from there, except on the sign-in pages of Google, Apple, Microsoft and others. Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
 
 **Safer sign-in**
 

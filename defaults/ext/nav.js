@@ -39,8 +39,16 @@
     return true;
   }
 
+  // ---------- games ----------
+  // While a game is streamed, the gamepad belongs to it, and only holding Select + Start closes.
+  const SITE = globalThis.watchDeckySite || {};
+  const GAME = SITE.kind === 'game';
+  const streaming = () => !!document.fullscreenElement || !!document.pointerLockElement || deep('video').some((v) =>
+    v.srcObject instanceof MediaStream && v.readyState > 0 && !v.ended && area(v) > innerWidth * innerHeight * 0.4);
+
   // Inside iframes only carry out commands from the parent page.
   if (window !== top) {
+    if (GAME) setInterval(() => streaming() && innerWidth * innerHeight > 100000 && top.postMessage({ watchDeckyGame: true }, '*'), 500);
     addEventListener('message', (e) => {
       if (e.source !== parent || !e.data?.watchDecky) return;
       if (control(e.data.watchDecky, Number(e.data.sec) || 0)) return;
@@ -52,6 +60,12 @@
   const NETFLIX = /(^|\.)netflix\.com$/.test(location.hostname);
   const YOUTUBE = /(^|\.)youtube\.com$/.test(location.hostname);
   const HOME = NETFLIX ? '/browse' : '/';
+  // Outside the service, "home" is the way back to it.
+  const host = (h) => h.replace(/^www\./, '');
+  const away = !!SITE.url && SITE.blockLinks === false && !`.${location.hostname}`.endsWith(`.${host(new URL(SITE.url).hostname)}`);
+  const goHome = () => location.assign(away ? SITE.url : HOME);
+  let gameUntil = 0;
+  if (GAME) addEventListener('message', (e) => { if (e.data?.watchDeckyGame) gameUntil = performance.now() + 1500; });
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],' +
     '[role=menuitem],[role=menuitemradio],[role=option],[role=tab],[tabindex="0"],' +
     '[data-uia^="subtitle-item"],[data-uia^="audio-item"],[data-uia="titleCard--container"]';
@@ -77,12 +91,12 @@
   document.documentElement.append(ring, toast, pointer);
   let toastT;
   // Text, optionally with the button for an action before or after it.
-  const say = (t, before, after) => {
+  const say = (t, before, after, ms = 1100) => {
     toast.textContent = t;
     if (before) toast.insertAdjacentHTML('afterbegin', `${buttonFor(before)} &nbsp;`);
     if (after) toast.insertAdjacentHTML('beforeend', ` ${buttonFor(after)}`);
     toast.style.display = 'block';
-    clearTimeout(toastT); toastT = setTimeout(() => (toast.style.display = 'none'), 1100);
+    clearTimeout(toastT); toastT = setTimeout(() => (toast.style.display = 'none'), ms);
   };
 
   // ---------- helpers ----------
@@ -356,7 +370,7 @@
         new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
     }
     if (history.length <= 1) chrome.runtime.sendMessage('closeTab');
-    else if (location.pathname !== HOME) history.back();
+    else if (away || location.pathname !== HOME) history.back();
   }
 
   // ---------- pointer (R3): for pages the d-pad cannot handle ----------
@@ -381,7 +395,7 @@
 
   // ---------- scrolling with a finger (touch.js) ----------
   globalThis.watchDeckyTouch({
-    off: watching,
+    off: () => watching() || gaming(),
     keep: '.ytp-progress-bar-container,.ytp-volume-panel,#watchdecky-keyboard',
     start(e) { if (mouse) { mx = e.clientX; my = e.clientY; } },
     end(el, wide, high) { // Netflix rows move by button
@@ -408,7 +422,7 @@
         return (mouse ? say('Pointer on: move it with the left stick, click with', '', 'a') : say('Pointer off'));
       }
       if (mouse && a === 'a') return click();
-      if (a === 'home') return location.assign(HOME);
+      if (a === 'home') return GAME ? undefined : goHome(); // games use Select themselves
       if (a === 'back') return await back();
       if (watching()) {
         if (a === 'y') { const s = skip(); return s ? s.click() : say('Nothing to skip'); }
@@ -493,6 +507,8 @@
   let startAt = 0, quitting = false, wakeAt = 0, autoAt = 0, adHint = false;
   const fire = (a) => { if (performance.now() - userAt > 1500) refreshConfig(); userAt = performance.now(); lastPad[a] = performance.now(); act(a); };
 
+  const gaming = cached(() => GAME && (performance.now() < gameUntil || streaming()), 250);
+  let gameOn = false;
   const playing = () => watching() && !controls() && !keyboard.active && !mouse && media()?.paused === false && !find(SKIP_AD);
   function progress(part) { // how long Start still has to be held
     say('Hold to close');
@@ -517,6 +533,22 @@
         on.add(Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : (y < 0 ? 'up' : 'down'));
       }
       if (Math.abs(p.axes[3] || 0) > 0.2) sy = p.axes[3];
+    }
+    if (GAME) { // close.js does the closing here, because Start alone is the game's
+      start = false;
+      if (gameOn !== gaming(now)) {
+        gameOn = !gameOn;
+        keyboard.close(true); setPointer(false); ring.style.display = 'none';
+        if (gameOn) say('The gamepad is with the game. Hold Select + Start to close', '', '', 4000);
+      }
+      if (gameOn) {
+        for (const a in held) delete held[a];
+        for (const a of on) held[a] = Infinity; // nothing pressed in the game counts afterwards
+        const top = fsElement();
+        const layer = top && !/^(video|iframe)$/.test(top.localName) ? top : document.documentElement;
+        if (toast.parentNode !== layer) layer.append(ring, toast, pointer);
+        return;
+      }
     }
     if (sy && !watching()) scrollBy(0, sy * 22);
     for (const a of on) {
@@ -576,6 +608,7 @@
   // ---------- blocked links ----------
   chrome.runtime.onMessage.addListener((m, _, reply) => {
     if (m === 'ping') return void reply(true);
+    if (GAME) return; // close.js tells
     if (!m.blocked) return;
     say(`Blocked a link to ${m.blocked}`);
     const v = media(); // clicking an ad pauses the video
@@ -586,7 +619,7 @@
   const KEY = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', Escape: 'back' };
   addEventListener('keydown', (e) => {
     const a = KEY[e.key];
-    if (!a || !e.isTrusted || e.ctrlKey || e.altKey || e.metaKey || (typing() && a !== 'back' && !keyboard.active)) return;
+    if (!a || !e.isTrusted || gaming() || e.ctrlKey || e.altKey || e.metaKey || (typing() && a !== 'back' && !keyboard.active)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (performance.now() - (lastPad[a] || -1e9) < 80) return;
     act(a);
