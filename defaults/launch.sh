@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Opens a streaming service in a kiosk browser window.
+#   launch.sh <service-id>   the address is read from services/<service-id>.url
+#   launch.sh --setup        normal window with the illustrated setup guide (Chrome engine only)
+set -u
+umask 077
+DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
+ID="${1:?service id required}"
+unset LD_PRELOAD LD_LIBRARY_PATH
+
+ENGINE="$(cat -- "$DIR/engine" 2>/dev/null || echo chromium)"
+SCALE="$(cat -- "$DIR/scale" 2>/dev/null || echo 1.5)"
+[[ "$SCALE" =~ ^[0-9](\.[0-9]+)?$ ]] || SCALE=1.5
+case "$ENGINE" in
+  chrome) APP=com.google.Chrome ;;
+  *) ENGINE=chromium; APP=io.github.ungoogled_software.ungoogled_chromium ;;
+esac
+PROFILE="$HOME/.var/app/$APP/watchdecky"
+
+if [[ "$ID" == --setup ]]; then
+  URL="file://$DIR/guide/setup.html"
+else
+  [[ "$ID" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid service id" >&2; exit 1; }
+  URL="$(head -n1 -- "$DIR/services/$ID.url")" || exit 1
+  [[ "$URL" =~ ^https?:// ]] || { echo "Invalid address: $URL" >&2; exit 1; }
+  # Show the controls guide once, then continue to the service.
+  PAGE=start
+  [[ -e "$DIR/guide-seen" ]] || PAGE=guide
+  touch "$DIR/guide-seen"
+  BUTTONS="$(cat -- "$DIR/buttons" 2>/dev/null)"
+  [[ "$BUTTONS" =~ ^[a-z0-9=\&]+$ ]] || BUTTONS=
+  if [[ "$PAGE" == guide ]]; then # lets the guide hand its choice back to the plugin
+    exec 3< <(exec python3 "$DIR/helper.py" listen "$DIR" 2>/dev/null)
+    read -r -t 5 PORT TOKEN <&3 && BUTTONS+="&port=$PORT&token=$TOKEN"
+    exec 3<&-
+  fi
+  NEXT="$(python3 -c 'import sys, urllib.parse as u; print(u.quote(sys.argv[1], safe=""))' "$URL")" &&
+    URL="file://$DIR/guide/$PAGE.html?next=$NEXT&$BUTTONS"
+fi
+
+# One profile means one window: close the previous service, or Steam loses track of the new one.
+RUNNING="--user-data-dir=$PROFILE( |\$)"
+if pkill -TERM -f -- "$RUNNING"; then
+  for _ in {1..30}; do pgrep -f -- "$RUNNING" >/dev/null || break; sleep 0.2; done
+fi
+
+mkdir -p "$PROFILE/Default"
+chmod 700 "$PROFILE"
+# First-run preferences: never offer to save passwords, no translation popups.
+[[ -e "$PROFILE/Default/Preferences" ]] || cat > "$PROFILE/Default/Preferences" <<'JSON'
+{"credentials_enable_service":false,"profile":{"password_manager_enabled":false},"translate":{"enabled":false},"extensions":{"ui":{"developer_mode":true}}}
+JSON
+
+CDM="$PROFILE/WidevineCdm"
+ARGS=(--user-data-dir="$PROFILE" --no-first-run --no-default-browser-check --password-store=basic)
+if [[ "$ENGINE" == chrome ]]; then
+  # Keep Chrome on its bundled Widevine (the Flathub package does the same for the default profile).
+  [[ -d "$CDM" ]] && rm -rf -- "$CDM"
+  touch "$CDM"
+else
+  ARGS+=(--load-extension="$DIR/extension")
+  # Chromium finds Widevine through a hint file. The module has to live inside the profile,
+  # because that is the only folder Chromium passes on to its sandboxed processes.
+  VERSION="$(cat -- "$DIR/widevine/VERSION" 2>/dev/null)"
+  if [[ "$VERSION" =~ ^[0-9.]+$ && ! -d "$CDM/$VERSION" ]]; then
+    rm -rf -- "$CDM"
+    mkdir -p "$CDM"
+    cp -r -- "$DIR/widevine/WidevineCdm" "$CDM/$VERSION" &&
+      printf '{"LastBundledVersion":"%s","Path":"%s"}' "$VERSION" "$CDM/$VERSION" > "$CDM/latest-component-updated-widevine-cdm"
+  fi
+fi
+[[ "$ID" == --setup ]] || ARGS+=(--ozone-platform=x11 --kiosk --force-device-scale-factor="$SCALE")
+
+# /run/udev: without it the sandboxed browser cannot see gamepads.
+exec flatpak run --arch="$(uname -m)" --filesystem=/run/udev:ro --filesystem="$DIR:ro" \
+  --nofilesystem=xdg-desktop --nofilesystem=xdg-download "$APP" "${ARGS[@]}" "$URL"

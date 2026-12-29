@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WatchDecky setup</title>
+<style>
+  :root { --bg:#10151c; --panel:#1b232e; --line:#344152; --text:#eef2f7; --dim:#a7b4c4; --hot:#ffb02e; --ink:#1c1300; }
+  * { box-sizing:border-box; margin:0; }
+  html,body { height:100%; }
+  body { background:var(--bg); color:var(--text); font:18px/1.45 system-ui,"Noto Sans",sans-serif; display:grid; grid-template-rows:1fr auto; overflow:hidden; user-select:none; }
+  main { position:relative; overflow:hidden; }
+  .slide { position:absolute; inset:0; padding:clamp(16px,4vh,40px) clamp(20px,5vw,64px); display:grid; grid-template-columns:minmax(0,5fr) minmax(0,7fr); gap:clamp(20px,4vw,56px); align-items:center; opacity:0; transform:translateX(40px); visibility:hidden; transition:opacity .25s,transform .25s,visibility .25s; }
+  .slide.on { opacity:1; transform:none; visibility:visible; }
+  .slide.before { transform:translateX(-40px); }
+  h1 { font-size:clamp(26px,4.4vw,42px); line-height:1.12; margin-bottom:.45em; text-wrap:balance; }
+  p { color:var(--dim); margin-bottom:.8em; }
+  p b, li b { color:var(--text); }
+  ul { list-style:none; padding:0; display:grid; gap:.55em; }
+  li { display:grid; grid-template-columns:auto 1fr; gap:.7em; align-items:center; color:var(--dim); }
+  kbd { font:700 .82em/1 system-ui,sans-serif; background:var(--hot); color:var(--ink); border-radius:999px; padding:.45em .7em; min-width:2.1em; text-align:center; white-space:nowrap; }
+  code { font:.84em/1.4 ui-monospace,"Noto Sans Mono",monospace; color:var(--text); background:#0009; padding:.15em .4em; border-radius:4px; overflow-wrap:anywhere; }
+  .art { background:var(--panel); border:1px solid var(--line); border-radius:14px; overflow:hidden; aspect-ratio:16/10; max-height:68vh; width:100%; position:relative; }
+  .art svg, .art img { width:100%; height:100%; display:block; }
+  .art img { position:absolute; inset:0; object-fit:contain; background:var(--panel); }
+  footer { display:flex; align-items:center; gap:16px; padding:12px clamp(20px,5vw,64px); border-top:1px solid var(--line); background:var(--panel); }
+  footer button { font:600 17px/1 inherit; font-family:inherit; min-height:46px; padding:0 22px; border-radius:8px; border:1px solid var(--line); background:none; color:var(--text); cursor:pointer; }
+  footer button.next { background:var(--hot); border-color:var(--hot); color:var(--ink); }
+  footer button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+  footer button[hidden] { display:none; }
+  .dots { flex:1; display:flex; justify-content:center; gap:9px; }
+  .dots i { width:9px; height:9px; border-radius:50%; background:var(--line); }
+  .dots i.on { background:var(--hot); }
+  /* scenes */
+  .tile { fill:#33445a; } .bar { fill:#4b5d74; }
+  .ring { fill:none; stroke:var(--hot); stroke-width:4; }
+  .ui { fill:#2a3543; stroke:#46566b; } .ui2 { fill:#212b37; } .lbl { fill:#dbe4ee; font:600 13px system-ui,sans-serif; } .lbl.s { font-size:11px; fill:#a7b4c4; }
+  .hand { fill:#fff; stroke:#000; stroke-width:1.5; }
+  .loop { animation-duration:4s; animation-iteration-count:infinite; animation-timing-function:ease-in-out; }
+  @keyframes h1 { 0%{transform:translate(200px,190px)} 25%,38%{transform:translate(371px,39px)} 40%,60%{transform:translate(371px,39px)} 85%,100%{transform:translate(300px,118px)} }
+  @keyframes h1menu { 0%,34%{opacity:0} 38%,100%{opacity:1} }
+  @keyframes h2 { 0%{transform:translate(200px,190px)} 45%,100%{transform:translate(358px,69px)} }
+  @keyframes h2knob { 0%,52%{transform:translate(0,0);fill:#a7b4c4} 60%,100%{transform:translate(16px,0);fill:var(--ink)} }
+  @keyframes h2track { 0%,52%{fill:#46566b} 60%,100%{fill:var(--hot)} }
+  @keyframes h3 { 0%{transform:translate(300px,190px)} 50%,100%{transform:translate(82px,106px)} }
+  @keyframes h4 { 0%{transform:translate(300px,60px)} 40%,55%{transform:translate(180px,122px)} 85%,100%{transform:translate(322px,212px)} }
+  @keyframes h4sel { 0%,42%{opacity:0} 46%,100%{opacity:1} }
+  @media (prefers-reduced-motion:reduce) { .loop { animation-duration:0s; animation-iteration-count:1; animation-fill-mode:forwards; } .slide { transition:none; } }
+  @media (max-width:700px) { .slide { grid-template-columns:1fr; align-content:center; overflow:auto; } .art { order:-1; max-height:40vh; } }
+</style>
+</head>
+<body>
+<main id="main"></main>
+<footer>
+  <button id="back">Back</button>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+  <button id="next" class="next">Next</button>
+</footer>
+
+<script>
+'use strict';
+const folder = decodeURIComponent(location.pathname).replace(/\/guide\/[^/]*$/, '/extension');
+
+const hand = (name) => `<path class="hand loop" style="animation-name:${name}" d="M0 0l0 17 4-4 3 7 3-1-3-7 6 0z"/>`;
+const win = (inner) => `<svg viewBox="0 0 400 250"><rect class="ui2" width="400" height="250"/><rect class="ui" x="8" y="8" width="384" height="234" rx="8"/><rect class="ui2" x="8" y="26" width="384" height="26"/><rect class="ui" x="44" y="31" width="290" height="16" rx="8"/><g fill="#dbe4ee"><circle cx="376" cy="34" r="1.8"/><circle cx="376" cy="39" r="1.8"/><circle cx="376" cy="44" r="1.8"/></g>${inner}</svg>`;
+const page = `<text class="lbl" x="24" y="76">Extensions</text><text class="lbl s" x="254" y="79">Developer mode</text>`;
+
+const SLIDES = [
+  { t: 'One-time setup', h: `<p>Google Chrome only accepts add-ons like this one when you load them by hand. It takes about a minute and you do it once.</p><p>Keep this tab open and follow along. You can come back to it at any time.</p><p>Would rather skip it? Choose <b>Chromium</b> in the WatchDecky panel; it needs no setup.</p>`, a: win(page) },
+  { t: 'Open the extensions page', h: `<p>Tap <b>⋮</b> in the top right corner, then <b>Extensions</b> and <b>Manage extensions</b>.</p><p>It opens in a new tab.</p>`, img: 1,
+    a: win(`<g class="loop" style="animation-name:h1menu"><rect class="ui2" x="228" y="54" width="156" height="104" rx="6" stroke="#46566b"/><text class="lbl s" x="242" y="76">New tab</text><text class="lbl s" x="242" y="98">History</text><rect x="232" y="108" width="148" height="20" fill="#ffb02e" opacity=".9"/><text class="lbl s" x="242" y="122" style="fill:#1c1300">Extensions</text><text class="lbl s" x="242" y="146">Settings</text></g>${hand('h1')}`) },
+  { t: 'Turn on Developer mode', h: `<p>Flip the <b>Developer mode</b> switch in the top right corner and leave it on. Without it Chrome disables the add-on.</p>`, img: 2,
+    a: win(`${page}<rect class="loop" style="animation-name:h2track" x="350" y="67" width="32" height="16" rx="8"/><circle class="loop" style="animation-name:h2knob" cx="358" cy="75" r="6"/>${hand('h2')}`) },
+  { t: 'Choose “Load unpacked”', h: `<p>A new row of buttons appears. Choose <b>Load unpacked</b>.</p><p>There is nothing to unpack, that is just what Chrome calls it.</p>`, img: 3,
+    a: win(`${page}<rect x="350" y="67" width="32" height="16" rx="8" fill="#ffb02e"/><circle cx="374" cy="75" r="6" fill="#1c1300"/><rect x="24" y="94" width="104" height="24" rx="12" fill="#ffb02e"/><text class="lbl s" x="38" y="110" style="fill:#1c1300">Load unpacked</text><rect class="ui2" x="136" y="94" width="100" height="24" rx="12"/><rect class="ui2" x="244" y="94" width="70" height="24" rx="12"/>${hand('h3')}`) },
+  { t: 'Pick this folder', h: `<p>Go to your home folder, open <b>WatchDecky</b>, select <b>extension</b> and confirm.</p><p>The window may look empty, because you are choosing a folder, not a file. If you cannot find it, press <b>Ctrl + L</b> and paste:</p><p><code id="folder"></code></p>`, img: 4,
+    a: win(`<rect class="ui2" x="50" y="62" width="300" height="172" rx="8" stroke="#5a6c83"/><text class="lbl s" x="64" y="82">Home › WatchDecky</text><rect class="loop" style="animation-name:h4sel" x="60" y="110" width="280" height="24" fill="#ffb02e" fill-opacity=".3"/><g><path class="bar" d="M70 94h8l3 3h11v10h-22zM70 118h8l3 3h11v10h-22zM70 142h8l3 3h11v10h-22z"/><text class="lbl s" x="102" y="105">art</text><text class="lbl s" x="102" y="129">extension</text><text class="lbl s" x="102" y="153">services</text></g><rect x="276" y="204" width="62" height="20" rx="5" fill="#ffb02e"/><text class="lbl s" x="291" y="218" style="fill:#1c1300">Select</text>${hand('h4')}`) },
+  { t: 'That is all', h: `<p><b>WatchDecky</b> now shows up in the list of extensions, switched on.</p><p>Close Chrome, return to Game Mode and press <b>Check again</b> in the WatchDecky panel.</p>`, img: 5,
+    a: win(`${page}<rect class="ui2" x="24" y="96" width="190" height="86" rx="8" stroke="#46566b"/><rect x="36" y="110" width="26" height="26" rx="6" fill="#ffb02e"/><path d="M45 117l10 6-10 6z" fill="#1c1300"/><text class="lbl" x="72" y="127">WatchDecky</text><rect x="172" y="156" width="32" height="16" rx="8" fill="#ffb02e"/><circle cx="196" cy="164" r="6" fill="#1c1300"/>`) },
+];
+
+const main = document.getElementById('main'), dots = document.getElementById('dots');
+SLIDES.forEach((s, i) => {
+  const el = document.createElement('section');
+  el.className = 'slide';
+  el.innerHTML = `<div><h1>${s.t}</h1>${s.h}</div><div class="art">${s.a || ''}</div>`;
+  const art = el.querySelector('.art');
+  if (s.img) { // a real screenshot, shots/1.png and so on, replaces the drawing when it exists
+    const img = new Image();
+    img.alt = '';
+    img.onload = () => art.append(img);
+    img.src = `shots/${s.img}.png`;
+  }
+  main.append(el);
+  dots.append(document.createElement('i'));
+});
+document.getElementById('folder').textContent = folder;
+
+let at = 0;
+const $ = (id) => document.getElementById(id);
+function show(i) {
+  at = Math.max(0, Math.min(SLIDES.length - 1, i));
+  [...main.children].forEach((s, n) => { s.classList.toggle('on', n === at); s.classList.toggle('before', n < at); s.inert = n !== at; });
+  [...dots.children].forEach((d, n) => d.classList.toggle('on', n === at));
+  const last = at === SLIDES.length - 1;
+  $('back').disabled = at === 0; $('back').style.opacity = at ? 1 : .35;
+  $('next').hidden = last;
+}
+const forward = () => show(at + 1);
+$('next').onclick = forward; $('back').onclick = () => show(at - 1);
+addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight' || (e.key === 'Enter' && e.target === document.body)) forward();
+  if (e.key === 'ArrowLeft' || e.key === 'Escape') show(at - 1);
+});
+let touchX = null;
+addEventListener('touchstart', (e) => (touchX = e.touches[0].clientX), { passive: true });
+addEventListener('touchend', (e) => { const d = e.changedTouches[0].clientX - touchX; if (Math.abs(d) > 60) d < 0 ? show(at + 1) : show(at - 1); });
+
+show(0);
+</script>
+</body>
+</html>

@@ -1,0 +1,92 @@
+# WatchDecky
+
+A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that puts streaming services in Game Mode and lets you control them entirely with your gamepad.
+
+- YouTube, Netflix, HBO Max, Prime Video and Disney+, plus any site you add yourself
+- D-pad navigation, player controls, skip intro, fullscreen, and a pointer for stubborn pages
+- Ads that try to open another page are blocked, so you never get stuck outside the service
+- A **WatchDecky** collection in your Steam library, with covers and icons from SteamGridDB
+- Runs on [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium-flatpak), or on Google Chrome if you prefer
+
+Built for Armada OS on the AYN Odin 3 (ARM64). x86-64 handhelds such as the Steam Deck should work, but are untested.
+
+## Install
+
+You need [Decky Loader](https://decky.xyz). Armada OS comes with it.
+
+1. In Desktop Mode, download `WatchDecky-Installer.zip` from the [latest release](../../releases/latest) and extract it.
+2. Double-click `install.sh` and choose **Execute**. If it opens as text, open a terminal in that folder and run `bash install.sh`.
+3. Enter your password. It is needed because Decky's plugin folder belongs to the system.
+4. In Game Mode, open WatchDecky in the quick access menu, choose **Install browser**, then **Services**.
+
+You only do this once: later versions are offered inside WatchDecky. If you prefer, install `WatchDecky.zip` from Decky's developer settings instead.
+
+The first service you open starts with a short, hands-on practice of the controls. It learns where your buttons sit, lets you choose which one confirms, and shows the symbols of a **retro handheld**, **Xbox** or **PlayStation** gamepad. You can change all of that later under **Settings → Controls**.
+
+## Uninstall
+
+Use **Remove WatchDecky** under **Settings → Uninstall**. It deletes shortcuts, sign-ins and settings, asks whether to uninstall the browsers too, and then removes the plugin. Uninstalling it in Decky alone leaves these behind.
+
+## Controls
+
+Buttons go by their place, so this works the same on every gamepad.
+
+| Button | Browsing | Watching |
+|---|---|---|
+| D-pad, left stick | Move | Sides skip 10 s, up and down show the player controls |
+| Confirm (bottom or right) | Open | Pause and play; hold for double speed |
+| Back (the other one) | Back | Back |
+| Left | Fullscreen | Player controls |
+| Top | Search | Skip intro, ad or next episode |
+| L1 / R1 (LB / RB) | Page through a Netflix row | −10 s / +10 s |
+| L2 / R2 (LT / RT) | Scroll the page | −1 min / +1 min |
+| R3 | Pointer on or off | Pointer on or off |
+| Select | Start page of the service | Start page of the service |
+| Start | Pause; hold to close | Pause; hold to close |
+| Select + Start | Close at once | Close at once |
+
+The search keyboard opens by itself: confirm types, left deletes, top adds a space, R2 searches. The site's suggestions appear as a row above the keys: L1 and R1 step through them, confirm picks one. Back, R3 or a tap outside closes it. In other text fields, such as sign-in, use the Steam keyboard: Steam + the left button (X on Xbox, Y on a retro handheld, □ on PlayStation).
+
+Touch works as well: tap to open, swipe to scroll.
+
+## Good to know
+
+- **Video quality.** Linux browsers only have software DRM, so most services limit them to SD or 720p. The plugin cannot change that.
+- **Support by the services.** Netflix has tailored navigation; the others use the generic one. Services may block Linux or change their pages at any time.
+- **Widevine.** Paid services need Google's proprietary Widevine module. It is not part of this repository. When you choose *Install browser*, the plugin downloads Google's official Chrome package, checks its SHA-256 and keeps only that module.
+- **Artwork.** By default a cover shows the site's own icon. Real artwork comes from SteamGridDB if this build includes a key (see below) or you add your own free one, and you can pick covers by hand with the SteamGridDB plugin.
+- **Ads.** The plugin blocks pages that ads open, not the ads themselves. Skippable ads can be skipped with A or Y once the service allows it.
+- **"Non-Steam" tab.** Steam always lists shortcuts there as well. The TabMaster plugin can give the WatchDecky collection its own tab.
+- **Google Chrome** needs a one-time setup in Desktop Mode, explained with pictures, because it blocks loading extensions automatically.
+
+See [SECURITY.md](SECURITY.md) for how your data is handled.
+
+## About
+
+Made by buczer with extensive help from Claude AI. Free and open source, provided as is. Use it at your own risk.
+
+**Your data.** WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons. Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
+
+**Safer sign-in**
+
+- Use a QR code or a sign-in code instead of typing your password, where available.
+- Turn on two-factor authentication (2FA).
+- Use a separate account where you can, especially for Google.
+- Your sign-ins stay on this device. If you lose it, sign out of all devices in your account settings.
+
+## Development
+
+```sh
+npm install
+npm run check && npm run build && npm run package
+```
+
+To release, set the version in `package.json`, then push a matching tag such as `v2.0.1`. The workflow builds the zip and publishes it, and installed copies offer the update. Forks update from their own releases.
+
+To set covers automatically for everyone, request a SteamGridDB API key for your project and save it as the repository secret `SGDB_API_KEY`. The workflow puts it into the zip, where anyone can read it, so use a separate key and never one that belongs to another project.
+
+Screenshots placed in `guide/shots/1.png` to `5.png` replace the drawings in the Chrome setup guide.
+
+## License
+
+[BSD-3-Clause](LICENSE). Not affiliated with or endorsed by any of the services, Valve, Google or SteamGridDB. All names belong to their owners.

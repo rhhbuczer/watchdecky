@@ -1,0 +1,11 @@
+{
+  "name": "WatchDecky",
+  "author": "buczer",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["streaming", "media", "video"],
+    "description": "Streaming services in Game Mode, controlled entirely with your gamepad.",
+    "image": ""
+  }
+}

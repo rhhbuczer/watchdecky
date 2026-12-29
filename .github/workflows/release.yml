@@ -1,0 +1,50 @@
+name: Build and release
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: python3 -m py_compile main.py defaults/helper.py && bash -n defaults/launch.sh && bash -n installer/install.sh && node --check defaults/ext/nav.js && node --check defaults/ext/bg.js && node --check defaults/ext/keyboard.js
+      - run: npm run package
+        env:
+          # Optional: the project's own SteamGridDB key, so users need none. Anyone can read it from the zip.
+          SGDB_API_KEY: ${{ secrets.SGDB_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchDecky
+          path: |
+            WatchDecky.zip
+            WatchDecky-Installer.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: WatchDecky
+      - name: The tag has to match package.json
+        run: test "v$(jq -r .version package.json)" = "$GITHUB_REF_NAME"
+      - run: gh release create "$GITHUB_REF_NAME" WatchDecky.zip WatchDecky-Installer.zip --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

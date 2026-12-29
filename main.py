@@ -1,0 +1,582 @@
+import asyncio
+import base64
+import ipaddress
+import json
+import os
+import pwd
+import re
+import shutil
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import decky
+
+HOME = Path(decky.DECKY_USER_HOME)
+DIR = HOME / "WatchDecky"
+EXT = DIR / "extension"
+SITES = DIR / "services"
+SETTINGS = Path(decky.DECKY_PLUGIN_SETTINGS_DIR) / "settings.json"
+PLUGIN = Path(decky.DECKY_PLUGIN_DIR)
+APPS = HOME / ".local/share/applications"
+SETUP = APPS / "watchdecky-setup.desktop"
+
+ENGINES = {
+    "chromium": "io.github.ungoogled_software.ungoogled_chromium",
+    "chrome": "com.google.Chrome",
+}
+
+# Former names of this plugin, newest first: settings file, working folder, browser profile.
+FORMER = [
+    ("WatchDeck/settings.json", "WatchDeck", "watchdeck"),
+    ("VOD-Pad/vod.json", "VOD-Pad", "vod-pad"),
+    ("VOD Pad/vod.json", "VOD-Pad", "vod-pad"),
+]
+
+# Defaults until the guide or the settings say otherwise. ARM handhelds such as the Odin 3 have A on the right.
+RETRO = os.uname().machine == "aarch64"
+DEFAULT_CONFIRM = "right" if RETRO else "bottom"
+DEFAULT_STYLE = "retro" if RETRO else "xbox"
+CONFIRM = ("bottom", "right")
+STYLES = ("retro", "xbox", "playstation")
+GUIDE_REV = 5  # raise it when everyone should see the guide again
+REPO = "rhhbuczer/watchdecky"
+
+AMAZON = ["com", "co.uk", "de", "fr", "it", "es", "ca", "co.jp", "com.au", "com.br", "in"]
+# id, name, address, SteamGridDB search term, sites on which the extension may run
+BUILTIN = [
+    ("youtube", "YouTube", "https://www.youtube.com/", "YouTube", ["*://*.youtube.com/*"]),
+    ("netflix", "Netflix", "https://www.netflix.com/browse", "Netflix", ["*://*.netflix.com/*"]),
+    ("hbomax", "HBO Max", "https://play.hbomax.com/", "HBO Max", ["*://*.hbomax.com/*", "*://*.max.com/*"]),
+    ("prime", "Prime Video", "https://www.primevideo.com/", "Amazon Prime Video",
+     ["*://*.primevideo.com/*"] + [f"*://www.amazon.{t}/{p}/*" for t in AMAZON for p in ("gp/video", "Amazon-Video")]),
+    ("disney", "Disney+", "https://www.disneyplus.com/", "Disney+", ["*://*.disneyplus.com/*"]),
+]
+# Built into early versions of VOD Pad; kept as custom services for people who used them.
+RETIRED = {
+    "tvpvod": ("TVP VOD", "https://vod.tvp.pl/"),
+    "player": ("Player", "https://player.pl/"),
+    "cda": ("CDA", "https://www.cda.pl/"),
+}
+
+
+def clean_env():
+    # Decky (PyInstaller) overrides LD_LIBRARY_PATH, which breaks system programs.
+    env = dict(os.environ)
+    original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    env.pop("LD_LIBRARY_PATH", None)
+    if original:
+        env["LD_LIBRARY_PATH"] = original
+    env.pop("LD_PRELOAD", None)
+    uid = os.getuid() or pwd.getpwnam(decky.DECKY_USER).pw_uid
+    env["HOME"] = str(HOME)
+    env["XDG_RUNTIME_DIR"] = f"/run/user/{uid}"
+    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path=/run/user/{uid}/bus"
+    return env
+
+
+def is_local(host):
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback
+    except ValueError:
+        return "." not in host or host.endswith((".local", ".lan", ".home.arpa"))
+
+
+def check_url(url):
+    url = str(url or "").strip()
+    if "://" not in url:
+        url = "https://" + url
+    if len(url) > 2000 or re.search(r"[\s\x00-\x1f\"'\\]", url):
+        raise ValueError("The address contains characters that are not allowed")
+    try:
+        parts = urlsplit(url)
+        parts.port
+    except ValueError:
+        raise ValueError("Invalid address") from None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("The address has to start with https://")
+    if parts.username or parts.password:
+        raise ValueError("Do not put a user name or password in the address")
+    if parts.scheme == "http" and not is_local(parts.hostname):
+        raise ValueError("Only https:// is allowed outside your home network")
+    return url
+
+
+def match_patterns(url):
+    host = urlsplit(url).hostname
+    if ":" in host:
+        return [f"*://[{host}]/*"]
+    host = host.encode("idna").decode()
+    if is_local(host):
+        return [f"*://{host}/*"]
+    return [f"*://*.{host.removeprefix('www.')}/*"]
+
+
+def write(path, text, mode=0o600):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    tmp.replace(path)
+
+
+class Plugin:
+    async def _main(self):
+        self.job = {"running": False, "text": "", "error": ""}
+        self.task = None
+        self.removed = False
+        self.update_cache = (0, None)
+        self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True,
+                    "block_links": True, "adopt": False,
+                    "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False}
+        try:
+            self.cfg.update(json.loads(SETTINGS.read_text("utf-8")))
+        except FileNotFoundError:
+            self._adopt()
+        except ValueError:
+            decky.logger.exception("Settings are damaged, starting over")
+        self._migrate()
+        self._files()
+        self._take_choice()
+        if self.cfg["guide_rev"] < GUIDE_REV:
+            self.cfg["guide_rev"] = GUIDE_REV
+            self._save()
+            await self.replay_guide()
+
+    async def _unload(self):
+        if self.task and not self.task.done():
+            self.task.cancel()
+
+    def _migrate(self):
+        # Up to version 1.4 there were "face" (how buttons work) and "labels" (what they show).
+        self.cfg["confirm"] = {"nintendo": "right", "xbox": "bottom"}.get(self.cfg.pop("face", ""), self.cfg["confirm"])
+        self.cfg["style"] = {"nintendo": "retro", "xbox": "xbox"}.get(self.cfg.pop("labels", ""), self.cfg["style"])
+        if self.cfg["confirm"] not in CONFIRM:
+            self.cfg["confirm"] = DEFAULT_CONFIRM
+        if self.cfg["style"] not in STYLES:
+            self.cfg["style"] = DEFAULT_STYLE
+        self.cfg.pop("delete_key", None)
+        known = {c["id"] for c in self.cfg["custom"]}
+        for sid, (name, url) in RETIRED.items():
+            if sid in self.cfg["appids"] and sid not in known:
+                self.cfg["custom"].append({"id": sid, "name": name, "url": url})
+        self._save()
+
+    def _adopt(self):
+        """Takes over settings, sign-ins and Widevine from a former name. The panel then moves the shortcuts."""
+        former = next(((SETTINGS.parent.parent / f, HOME / d, p) for f, d, p in FORMER
+                       if (SETTINGS.parent.parent / f).exists()), None)
+        if not former:
+            return
+        source, folder, profile = former
+        try:
+            self.cfg.update(json.loads(source.read_text("utf-8")))
+        except ValueError:
+            decky.logger.exception("The former settings are damaged")
+            return
+        self.cfg["adopt"] = True
+        for app in ENGINES.values():
+            old, new = HOME / ".var/app" / app / profile, HOME / ".var/app" / app / "watchdecky"
+            if old.is_dir() and not new.exists():
+                old.rename(new)
+                if (new / "WidevineCdm").is_dir():  # its hint file holds the old path; launch.sh recreates it
+                    shutil.rmtree(new / "WidevineCdm", ignore_errors=True)
+        if (folder / "widevine").is_dir() and not (DIR / "widevine").exists():
+            DIR.mkdir(parents=True, exist_ok=True)
+            (folder / "widevine").rename(DIR / "widevine")
+
+    async def adopted(self):
+        self.cfg["adopt"] = False
+        self._save()
+        for folder in {f[1] for f in FORMER}:
+            shutil.rmtree(HOME / folder, ignore_errors=True)
+        for name in ("vod-pad-konfiguracja", "vod-pad-setup", "watchdeck-setup"):
+            (APPS / f"{name}.desktop").unlink(missing_ok=True)
+
+    def _save(self):
+        if self.removed:
+            return
+        write(SETTINGS, json.dumps(self.cfg, ensure_ascii=False, indent=1))
+
+    def _all(self):
+        return [b[:3] for b in BUILTIN] + [(c["id"], c["name"], c["url"]) for c in self.cfg["custom"]]
+
+    @property
+    def _app(self):
+        return ENGINES[self.cfg["engine"]]
+
+    @property
+    def _profile(self):
+        return HOME / ".var/app" / self._app / "watchdecky"
+
+    def _files(self):
+        # The Decky CLI unpacks defaults/ into the plugin folder itself.
+        src = PLUGIN if (PLUGIN / "launch.sh").exists() else PLUGIN / "defaults"
+        for name in ("ext", "guide"):
+            origin = src / name if (src / name).exists() else PLUGIN / name
+            target = EXT if name == "ext" else DIR / name
+            shutil.rmtree(target, ignore_errors=True)
+            shutil.copytree(origin, target)
+        for name in ("launch.sh", "helper.py"):
+            shutil.copyfile(src / name, DIR / name)
+            os.chmod(DIR / name, 0o700)
+        self._sites()
+        self._engine_files()
+
+    def _sites(self):
+        """Service addresses, plus an extension manifest limited to exactly these sites."""
+        for sid, _, url in self._all():
+            write(SITES / f"{sid}.url", url + "\n")
+        manifest = json.loads((EXT / "manifest.json").read_text("utf-8"))
+        manifest["version"] = self._version()  # a new version makes the browser drop its cached service worker
+        manifest["content_scripts"][0]["matches"] = sorted(
+            {m for b in BUILTIN for m in b[4]} | {m for c in self.cfg["custom"] for m in match_patterns(c["url"])})
+        write(EXT / "manifest.json", json.dumps(manifest, indent=2))
+
+    def _engine_files(self):
+        write(DIR / "engine", self.cfg["engine"] + "\n")
+        config = json.dumps({"blockLinks": self.cfg["block_links"], "epoch": self.cfg["epoch"], "closeMs": self.cfg["close_ms"],
+                             "confirm": self.cfg["confirm"], "style": self.cfg["style"], "rev": self.cfg["rev"]})
+        write(EXT / "config.json", config)  # for the service worker
+        write(EXT / "config.js", f"globalThis.watchDeckyConfig = {config};\n")  # for the pages
+        write(DIR / "buttons", f"confirm={self.cfg['confirm']}&style={self.cfg['style']}&hold={self.cfg['close_ms']}\n")  # for the guide
+        if self.cfg["engine"] == "chrome":
+            write(SETUP, "[Desktop Entry]\nType=Application\nName=WatchDecky Setup\n"
+                         f'Exec="{DIR}/launch.sh" --setup\nIcon={self._app}\nTerminal=false\nCategories=AudioVideo;\n', 0o644)
+        else:
+            SETUP.unlink(missing_ok=True)
+
+    def _extension_ok(self):
+        if self.cfg["engine"] == "chromium":
+            return True  # loaded by launch.sh at every start
+        for name in ("Preferences", "Secure Preferences"):
+            try:
+                data = json.loads((self._profile / "Default" / name).read_text("utf-8"))
+            except (OSError, ValueError):
+                continue
+            for ext in data.get("extensions", {}).get("settings", {}).values():
+                path = ext.get("path") if isinstance(ext, dict) else None
+                if path and os.path.realpath(path) == os.path.realpath(EXT):
+                    return True
+        return False
+
+    def _widevine(self):
+        try:
+            return (DIR / "widevine/VERSION").read_text().strip()
+        except OSError:
+            return ""
+
+    async def _run(self, *args, timeout=60, stdin=None):
+        proc = await asyncio.create_subprocess_exec(
+            *args, env=clean_env(), stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(stdin), timeout)
+        except BaseException:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            raise
+        return proc.returncode, out.decode("utf-8", "replace").strip(), err.decode("utf-8", "replace").strip()
+
+    async def _helper(self, command, request, timeout=60):
+        # The request goes through stdin, so the API key never shows up in the process list.
+        code, out, err = await self._run("python3", str(DIR / "helper.py"), command,
+                                         timeout=timeout, stdin=json.dumps(request).encode())
+        if err:
+            decky.logger.info("helper %s: %s", command, err[-500:])
+        try:
+            res = json.loads(out)
+        except ValueError:
+            raise RuntimeError(f"Helper failed ({code})") from None
+        if "error" in res:
+            raise RuntimeError(res["error"])
+        return res
+
+    async def _browser_ok(self):
+        return (await self._run("flatpak", "info", f"--arch={os.uname().machine}", self._app))[0] == 0
+
+    # ---------- called by the panel ----------
+
+    async def status(self):
+        self._take_choice()
+        browser = False
+        if not self.job["running"]:
+            try:
+                browser = await self._browser_ok()
+            except Exception:
+                decky.logger.exception("flatpak info")
+        return {
+            "browser": browser,
+            "drm": self.cfg["engine"] == "chrome" or bool(self._widevine()),
+            "extension": self._extension_ok(),
+            "job": self.job,
+            "engine": self.cfg["engine"],
+            "scale": self.cfg["scale"],
+            "artKey": "own" if self.cfg["sgdb_key"] else "built-in" if self._release().get("sgdb_key") else "",
+            "adopt": self.cfg["adopt"],
+            "blockLinks": self.cfg["block_links"],
+            "confirm": self.cfg["confirm"],
+            "style": self.cfg["style"],
+            "closeMs": self.cfg["close_ms"],
+            "aboutSeen": self.cfg["about_seen"],
+            "repo": self._repo() or REPO,
+            "updates": self.cfg["updates"],
+            "canUpdate": bool(self._repo()),
+            "version": self._version(),
+            "script": str(DIR / "launch.sh"),
+            "dir": str(DIR),
+            "services": [
+                {"id": s, "name": n, "url": u, "custom": i >= len(BUILTIN), "appid": self.cfg["appids"].get(s)}
+                for i, (s, n, u) in enumerate(self._all())
+            ],
+        }
+
+    async def job_status(self):
+        return self.job
+
+    async def set_engine(self, engine):
+        if engine not in ENGINES or self.job["running"]:
+            raise ValueError("Cannot switch the browser right now")
+        self.cfg["engine"] = engine
+        self._save()
+        self._engine_files()
+        await self.replay_guide()  # each browser learns the buttons on its own
+
+    async def set_scale(self, scale):
+        self.cfg["scale"] = min(3.0, max(1.0, round(float(scale), 2)))
+        self._save()
+        self._engine_files()
+
+    def _set_buttons(self, **change):
+        """rev tells the browser extension that its copy of the guide's choice is out of date."""
+        self.cfg.update(change, rev=self.cfg["rev"] + 1)
+        self._save()
+        self._engine_files()
+
+    def _take_choice(self):
+        """Takes over what was chosen in the guide; helper.py left it in a file."""
+        file = DIR / "choice.json"
+        try:
+            choice = json.loads(file.read_text("utf-8"))
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError):
+            choice = {}
+        file.unlink(missing_ok=True)
+        if choice.get("confirm") in CONFIRM and choice.get("style") in STYLES:
+            self._set_buttons(confirm=choice["confirm"], style=choice["style"])
+
+    async def set_confirm(self, confirm):
+        if confirm not in CONFIRM:
+            raise ValueError("Unknown confirm button")
+        self._take_choice()
+        self._set_buttons(confirm=confirm)
+
+    async def set_style(self, style):
+        if style not in STYLES:
+            raise ValueError("Unknown button symbols")
+        self._take_choice()
+        self._set_buttons(style=style)
+
+    async def set_close_ms(self, ms):
+        self.cfg["close_ms"] = min(5000, max(300, int(ms)))
+        self._save()
+        self._engine_files()
+
+    async def reset_buttons(self):
+        """Forgets the learned buttons and restores the default layout and shortcuts."""
+        (DIR / "choice.json").unlink(missing_ok=True)
+        self._set_buttons(confirm=DEFAULT_CONFIRM, style=DEFAULT_STYLE, close_ms=1500, epoch=self.cfg["epoch"] + 1)
+        await self.replay_guide()
+
+    async def about_seen(self):
+        self.cfg["about_seen"] = True
+        self._save()
+
+    async def set_block_links(self, on):
+        self.cfg["block_links"] = bool(on)
+        self._save()
+        self._engine_files()
+
+    async def set_updates(self, on):
+        self.cfg["updates"] = bool(on)
+        self._save()
+
+    async def prepare(self):
+        """Installs or updates the browser and, for Chromium, the Widevine module."""
+        if self.job["running"]:
+            return
+        self.job = {"running": True, "text": "Starting…", "error": ""}
+        self.task = asyncio.create_task(self._prepare())
+
+    async def _prepare(self):
+        arch = f"--arch={os.uname().machine}"
+        try:
+            if await self._browser_ok():
+                self.job["text"] = "Updating the browser…"
+                # A system-wide install may need a password here; its own updater then takes care of it.
+                code, _, err = await self._run("flatpak", "update", "--user", "--noninteractive", "-y", arch, self._app, timeout=3600)
+                if code:
+                    decky.logger.warning("flatpak update: %s", err[-300:])
+            else:
+                self.job["text"] = "Downloading the browser (a few minutes)…"
+                await self._run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
+                                "https://dl.flathub.org/repo/flathub.flatpakrepo")
+                code, out, err = await self._run("flatpak", "install", "--user", "--noninteractive", "-y", arch,
+                                                 "flathub", self._app, timeout=3600)
+                if code:
+                    raise RuntimeError("Browser install failed: " + (err or out)[-300:])
+                self.cfg["installed"] = sorted({*self.cfg["installed"], self.cfg["engine"]})
+                self._save()
+            if self.cfg["engine"] == "chromium":
+                self.job["text"] = "Downloading Widevine from Google…"
+                await self._helper("widevine", {"dest": str(DIR / "widevine")}, timeout=1800)
+            self.job["text"] = "Done"
+        except Exception as e:
+            decky.logger.exception("prepare")
+            self.job["error"] = str(e) or type(e).__name__
+        finally:
+            self.job["running"] = False
+
+    async def add_custom(self, name, url):
+        name = re.sub(r"[\x00-\x1f]", "", str(name or "")).strip()[:40]
+        if not name:
+            raise ValueError("Enter a name")
+        url = check_url(url)
+        try:
+            match_patterns(url)
+        except UnicodeError:
+            raise ValueError("Invalid address") from None
+        item = {"id": "custom-" + uuid.uuid4().hex[:8], "name": name, "url": url}
+        self.cfg["custom"].append(item)
+        self._save()
+        self._sites()
+        return item
+
+    async def remove_custom(self, sid):
+        if any(c["id"] == sid for c in self.cfg["custom"]):
+            self.cfg["custom"] = [c for c in self.cfg["custom"] if c["id"] != sid]
+            self.cfg["appids"].pop(sid, None)
+            self._save()
+            self._sites()
+            (SITES / f"{sid}.url").unlink(missing_ok=True)
+            shutil.rmtree(DIR / "art" / sid, ignore_errors=True)
+
+    async def set_appid(self, sid, appid):
+        if appid is None:
+            self.cfg["appids"].pop(sid, None)
+        else:
+            self.cfg["appids"][sid] = int(appid)
+        self._save()
+
+    async def replay_guide(self):
+        (DIR / "guide-seen").unlink(missing_ok=True)
+
+    async def clear_data(self):
+        """Signs out everywhere: deletes the dedicated browser profiles of both engines."""
+        for app in ENGINES.values():
+            profile = HOME / ".var/app" / app / "watchdecky"
+            await self._run("pkill", "-TERM", "-f", "--", f"--user-data-dir={re.escape(str(profile))}( |$)")
+            for _ in range(25):
+                if not profile.exists():
+                    break
+                shutil.rmtree(profile, ignore_errors=True)
+                await asyncio.sleep(0.2)
+            if profile.exists():
+                raise RuntimeError("Close the streaming service first and try again")
+        await self.replay_guide()  # the learned buttons were stored in the profile
+
+    async def browsers(self):
+        """The browsers this plugin can use and that are installed, for the removal dialog."""
+        found = []
+        for engine, app in ENGINES.items():
+            if (await self._run("flatpak", "info", f"--arch={os.uname().machine}", app))[0] == 0:
+                found.append({"id": engine, "ours": engine in self.cfg["installed"]})
+        return found
+
+    async def remove_all(self, engines):
+        """Deletes everything the plugin created and uninstalls the chosen browsers.
+        Returns the browsers that could not be uninstalled. Decky then removes the plugin itself."""
+        if self.job["running"]:
+            raise RuntimeError("Wait until the browser is installed")
+        await self.clear_data()
+        failed = []
+        for engine in engines:
+            app = ENGINES[engine]
+            for scope in ("--user", "--system"):
+                if (await self._run("flatpak", "info", scope, app))[0] == 0:
+                    code, out, err = await self._run("flatpak", "uninstall", scope, "--noninteractive", "-y", app, timeout=600)
+                    if code:
+                        decky.logger.warning("flatpak uninstall %s: %s", app, (err or out)[-300:])
+                        failed.append(engine)
+        self.removed = True
+        for folder in {DIR, *(HOME / f[1] for f in FORMER)}:
+            shutil.rmtree(folder, ignore_errors=True)
+        SETUP.unlink(missing_ok=True)
+        SETTINGS.unlink(missing_ok=True)
+        return failed
+
+    async def set_sgdb_key(self, key):
+        key = str(key or "").strip()
+        if key and not re.fullmatch(r"[A-Za-z0-9]{16,128}", key):
+            raise ValueError("This does not look like a SteamGridDB API key")
+        self.cfg["sgdb_key"] = key
+        self._save()
+
+    async def artwork(self, sid):
+        """Artwork for one service: SteamGridDB images as {kind: {data, type}}, the icon as a file path,
+        and the site's own icon as "site" if there is no cover from SteamGridDB."""
+        service = next(s for s in self._all() if s[0] == sid)
+        builtin = next((b for b in BUILTIN if b[0] == sid), None)
+        dest = str(DIR / "art" / sid)
+        read = lambda p: {"data": base64.b64encode(Path(p).read_bytes()).decode(), "type": Path(p).suffix[1:]}
+        key = self.cfg["sgdb_key"] or self._release().get("sgdb_key")
+        out = {}
+        if key:
+            try:
+                res = await self._helper("art", {"key": key, "query": builtin[3] if builtin else service[1],
+                                                 "loose": bool(builtin), "dest": dest}, timeout=120)
+                out = {k: {"path": p} if k == "icon" else read(p) for k, p in res["files"].items()}
+            except Exception as e:
+                out["error"] = str(e) or type(e).__name__
+        if "grid" not in out:
+            try:
+                if file := (await self._helper("site", {"url": service[2], "dest": dest}, timeout=60))["file"]:
+                    out["site"] = read(file)
+                    if "icon" not in out and file.endswith((".png", ".jpg", ".ico")):
+                        out["icon"] = {"path": file}
+            except Exception:
+                decky.logger.exception("site icon")
+        return out
+
+    # ---------- updates ----------
+
+    def _release(self):
+        # Written by the release workflow, so forks use their own releases and their own key.
+        try:
+            return json.loads((PLUGIN / "release.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _repo(self):
+        return self._release().get("repo", "")
+
+    def _version(self):
+        try:
+            return json.loads((PLUGIN / "package.json").read_text("utf-8"))["version"]
+        except (OSError, ValueError, KeyError):
+            return "0.0.0"
+
+    async def check_update(self, force=False):
+        if not self._repo() or not (force or self.cfg["updates"]):
+            return None
+        at, found = self.update_cache
+        if force or time.monotonic() - at > 6 * 3600 or not at:
+            found = await self._helper("update", {"repo": self._repo(), "current": self._version()})
+            self.update_cache = (time.monotonic(), found)
+        return found if found["available"] else None

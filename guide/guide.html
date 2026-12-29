@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WatchDecky controls</title>
+<style>
+  :root { --bg:#10151c; --panel:#1b232e; --line:#3b495b; --text:#f1f4f8; --dim:#aab7c6; --hot:#ffb02e; --ink:#1c1300; --ok:#63d29a; }
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; }
+  body { background:var(--bg); color:var(--text); font:clamp(14px,2.5vh,20px)/1.4 system-ui,"Noto Sans",sans-serif; display:grid; grid-template-rows:auto minmax(0,1fr) auto auto; overflow:hidden; user-select:none; touch-action:manipulation; }
+  header { padding:clamp(10px,3.4vh,30px) 5vw 0; text-align:center; }
+  h1 { font-size:clamp(20px,5vh,40px); line-height:1.15; text-wrap:balance; }
+  header p { color:var(--dim); margin-top:.3em; min-height:1.4em; }
+  header b { color:var(--text); }
+  #stage { min-height:0; padding:1.5vh 3vw; display:grid; }
+  #stage svg { width:100%; height:100%; display:block; min-height:0; }
+  #tasks { list-style:none; padding:0 3vw 1.6vh; display:flex; justify-content:center; gap:clamp(8px,1.4vw,18px); flex-wrap:wrap; min-height:clamp(38px,7.6vh,60px); align-items:center; }
+  #tasks li { display:flex; align-items:center; gap:.55em; padding:.4em .9em .4em .5em; border-radius:999px; background:var(--panel); border:2px solid var(--line); color:var(--dim); }
+  #tasks li.now { border-color:var(--hot); color:var(--text); }
+  #tasks li.done { border-color:var(--ok); color:var(--text); }
+  kbd { font:700 .86em/1 system-ui,sans-serif; background:var(--hot); color:var(--ink); border-radius:999px; padding:.42em .65em; min-width:2em; text-align:center; }
+  li.done kbd { background:var(--ok); }
+  footer { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px; padding:clamp(6px,1.4vh,12px) 3vw; background:var(--panel); border-top:1px solid var(--line); }
+  footer > div:last-child { justify-self:end; display:flex; gap:10px; }
+  button { font:600 1em/1 system-ui,"Noto Sans",sans-serif; min-height:44px; padding:0 1.1em; border-radius:8px; border:1px solid var(--line); background:none; color:var(--text); cursor:pointer; white-space:nowrap; }
+  button.next { background:var(--hot); border-color:var(--hot); color:var(--ink); }
+  button.pulse { animation:pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 7px #ffb02e55; } }
+  @media (prefers-reduced-motion:reduce) { button.pulse { animation:none; box-shadow:0 0 0 5px #ffb02e88; } }
+  button:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+  button[hidden] { display:none; }
+  footer > div:first-child { display:flex; gap:clamp(8px,1.6vw,20px); align-items:center; }
+  .dot4 { width:1.35em; height:1.35em; vertical-align:-.3em; margin-right:.35em; fill:#7d8da0; }
+  .dot4 .here { fill:var(--hot); }
+  kbd .dot4 { width:1.2em; height:1.2em; vertical-align:-.25em; margin-right:.3em; fill:#1c130066; } kbd .dot4 .here { fill:var(--ink); }
+  #scr .opt { fill:#33445a; stroke:transparent; stroke-width:4; cursor:pointer; } #scr .opt.on { fill:#e6edf5; } #scr .opt.focus { stroke:var(--hot); }
+  #scr text.on { fill:#10151c; }
+  .dots { display:flex; gap:9px; }
+  .dots i { width:10px; height:10px; border-radius:50%; background:var(--line); }
+  .dots i.on { background:var(--hot); }
+  /* device */
+  .shell { fill:#232d3a; stroke:#4a5a6e; stroke-width:2.5; }
+  .bezel { fill:#0a0d12; stroke:#4a5a6e; stroke-width:2; }
+  .k { fill:#364354; stroke:#66788e; stroke-width:2; }
+  .well { fill:#19212b; }
+  [data-b] { cursor:pointer; }
+  [data-b] text { fill:#e6edf5; font:700 17px system-ui,sans-serif; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+  [data-b] text.s { font-size:13px; }
+  .hot .k { fill:var(--hot); stroke:#ffdca0; }
+  .hot text { fill:var(--ink); }
+  .down .k { fill:#fff; stroke:#fff; }
+  .down text { fill:#000; }
+  .halo { fill:none; stroke:var(--hot); stroke-width:3; opacity:0; transform-box:fill-box; transform-origin:center; }
+  @media (prefers-reduced-motion:no-preference) {
+    .hot .halo { animation:halo 1.5s ease-out infinite; }
+    #scr .move { transition:transform .16s ease-out; }
+  }
+  @keyframes halo { 0% { opacity:.9; transform:scale(1); } 100% { opacity:0; transform:scale(1.4); } }
+  /* screen content */
+  .t { fill:#33445a; } .t2 { fill:#263444; } .goal { fill:#8a5b0c; stroke:var(--hot); stroke-width:3; stroke-dasharray:8 6; }
+  .sel { fill:none; stroke:#fff; stroke-width:5; }
+  #scr text { fill:var(--text); font:600 19px system-ui,"Noto Sans",sans-serif; }
+  #scr text.d { fill:var(--dim); font-weight:400; font-size:17px; }
+  #scr text.c { text-anchor:middle; }
+  #scr .btn { fill:var(--hot); } #scr .btnt { fill:var(--ink); }
+</style>
+</head>
+<body>
+<header><h1 id="title"></h1><p id="hint" aria-live="polite"></p></header>
+<div id="stage">
+  <svg viewBox="0 0 1160 470" role="img" aria-label="Your handheld">
+    <g data-b="lt"><rect class="halo" x="66" y="6" width="150" height="34" rx="12"/><rect class="k" x="66" y="6" width="150" height="34" rx="12"/><text x="141" y="23">LT</text></g>
+    <g data-b="lb"><rect class="halo" x="50" y="44" width="182" height="28" rx="10"/><rect class="k" x="50" y="44" width="182" height="28" rx="10"/><text x="141" y="58">LB</text></g>
+    <g data-b="rt"><rect class="halo" x="944" y="6" width="150" height="34" rx="12"/><rect class="k" x="944" y="6" width="150" height="34" rx="12"/><text x="1019" y="23">RT</text></g>
+    <g data-b="rb"><rect class="halo" x="928" y="44" width="182" height="28" rx="10"/><rect class="k" x="928" y="44" width="182" height="28" rx="10"/><text x="1019" y="58">RB</text></g>
+    <rect class="shell" x="14" y="78" width="1132" height="382" rx="74"/>
+    <rect class="bezel" x="268" y="98" width="624" height="342" rx="12"/>
+    <g data-b="ls"><circle class="well" cx="141" cy="190" r="54"/><circle class="halo" cx="141" cy="190" r="42"/><circle class="k" cx="141" cy="190" r="42"/><text x="141" y="190">L</text></g>
+    <g data-b="dpad"><circle class="halo" cx="141" cy="348" r="54"/><path class="k" d="M125 296h32v36h36v32h-36v36h-32v-36H89v-32h36z"/>
+      <rect data-b="up" x="116" y="286" width="50" height="46" fill="transparent"/><rect data-b="down" x="116" y="364" width="50" height="46" fill="transparent"/><rect data-b="left" x="79" y="323" width="46" height="50" fill="transparent"/><rect data-b="right" x="157" y="323" width="46" height="50" fill="transparent"/></g>
+    <g id="face"></g>
+    <g data-b="rs"><circle class="well" cx="1019" cy="348" r="54"/><circle class="halo" cx="1019" cy="348" r="42"/><circle class="k" cx="1019" cy="348" r="42"/><text x="1019" y="348">R3</text></g>
+    <g data-b="select"><rect class="halo" x="206" y="100" width="56" height="24" rx="12"/><rect class="k" x="206" y="100" width="56" height="24" rx="12"/><text class="s" x="234" y="112">Select</text></g>
+    <g data-b="start"><rect class="halo" x="898" y="100" width="56" height="24" rx="12"/><rect class="k" x="898" y="100" width="56" height="24" rx="12"/><text class="s" x="926" y="112">Start</text></g>
+    <svg id="scr" x="276" y="106" width="608" height="326" viewBox="0 0 608 326"></svg>
+  </svg>
+</div>
+<ul id="tasks"></ul>
+<footer>
+  <div><button id="back">Back</button></div>
+  <div class="dots" id="dots" aria-hidden="true"></div>
+  <div><button id="skip">Skip</button><button id="next" class="next">Next</button></div>
+</footer>
+<script>
+'use strict';
+const query = new URLSearchParams(location.search);
+const closeMs = Math.min(5000, Math.max(300, Number(query.get('hold')) || 1500));
+const service = /^https?:\/\//.test(query.get('next') || '') ? query.get('next') : '';
+const $ = (id) => document.getElementById(id);
+const svg = $('scr');
+
+// ---------- buttons ----------
+// Everything goes by place. What is printed on a button only matters for what we show.
+const STYLES = {
+  retro: { name: 'Retro handheld', s: 'B', e: 'A', w: 'Y', n: 'X', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2' },
+  xbox: { name: 'Xbox', s: 'A', e: 'B', w: 'X', n: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT' },
+  playstation: { name: 'PlayStation', s: '✕', e: '○', w: '□', n: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2' },
+};
+const SPOT = { s: [1019, 236], e: [1065, 190], w: [973, 190], n: [1019, 144] };
+const DOTS = { n: [8, 3], w: [3, 8], e: [13, 8], s: [8, 13] };
+const choice = { confirm: query.get('confirm') === 'right' ? 'right' : 'bottom', style: STYLES[query.get('style')] ? query.get('style') : 'xbox' };
+const port = Number(query.get('port')), token = query.get('token') || '';
+let told = Promise.resolve(); // the last report to the plugin
+function choose(what, value) {
+  choice[what] = value;
+  drawButtons();
+  report();
+}
+function report() { // so that the settings show the same choice; see "listen" in helper.py
+  if (!(port > 0 && /^[\w-]+$/.test(token))) return;
+  told = new Promise((done) => {
+    const img = new Image();
+    img.onload = img.onerror = done;
+    img.src = `http://127.0.0.1:${port}/${token}?confirm=${choice.confirm}&style=${choice.style}&t=${Date.now()}`;
+    setTimeout(done, 1000);
+  });
+}
+let places = 'sewn'; // where each of the buttons 0 to 3 sits, learned in lesson one
+let known = false;
+// What each place does: ok, back, x (left) and y (top).
+const ROLE = { bottom: { s: 'ok', e: 'back', w: 'x', n: 'y' }, right: { e: 'ok', s: 'back', w: 'x', n: 'y' } };
+const roleOf = (place) => ROLE[choice.confirm][place];
+const placeOf = (role) => 'sewn'.split('').find((p) => roleOf(p) === role);
+const dots = (place) => `<svg class="dot4" viewBox="0 0 16 16">${Object.entries(DOTS).map(([p, [x, y]]) => `<circle cx="${x}" cy="${y}" r="${p === place ? 2.9 : 1.9}" class="${p === place ? 'here' : ''}"/>`).join('')}</svg>`;
+function cap(role) { // a button as shown in the text
+  const place = placeOf(role);
+  return place ? dots(place) + STYLES[choice.style][place] : STYLES[choice.style][role] || { up: '▲', right: '▶', dpad: 'D-pad', rs: 'R3', ls: 'L', start: 'Start', select: 'Select' }[role] || role;
+}
+function drawButtons() {
+  const st = STYLES[choice.style];
+  $('face').innerHTML = '<circle class="well" cx="1019" cy="190" r="78"/>' + Object.entries(SPOT).map(([p, [x, y]]) =>
+    `<g data-b="${p}"><circle class="halo" cx="${x}" cy="${y}" r="25"/><circle class="k" cx="${x}" cy="${y}" r="25"/><text x="${x}" y="${y}">${st[p]}</text></g>`).join('');
+  for (const b of ['lb', 'rb', 'lt', 'rt']) document.querySelector(`g[data-b=${b}] text`).textContent = st[b];
+}
+const IDS = { 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 8: 'select', 9: 'start', 10: 'ls', 11: 'rs', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+
+// ---------- lessons ----------
+const text = (x, y, s, c = '') => `<text x="${x}" y="${y}" class="${c}">${s}</text>`;
+const tileX = (i) => 24 + (i % 4) * 142, tileY = (i) => 56 + Math.floor(i / 4) * 132;
+const BACK = '<rect class="t2" width="608" height="326"/>';
+let s = {}; // state of the current lesson
+
+function player() {
+  const w = Math.max(0, Math.min(1, s.pos / 100)) * 540;
+  return `${BACK}<path class="t" d="M0 250l130-110 90 70 130-140 258 180v76H0z"/>` +
+    (s.playing ? '' : '<circle cx="304" cy="140" r="44" fill="#000a"/><path d="M288 114v52h12v-52zM308 114v52h12v-52z" fill="#fff"/>') +
+    (s.note ? `<rect x="244" y="24" width="120" height="42" rx="10" fill="#000c"/>${text(304, 52, s.note, 'c')}` : '') +
+    `<rect x="34" y="${s.bar ? 232 : 286}" width="540" height="8" rx="4" fill="#fff4"/><rect class="btn" x="34" y="${s.bar ? 232 : 286}" width="${w}" height="8" rx="4"/>` +
+    (s.bar ? ['Subtitles', 'Audio', 'Episodes'].map((l, i) => `<rect class="t" x="${34 + i * 184}" y="258" width="172" height="46" rx="8"/>${text(120 + i * 184, 287, l, 'c')}${i === s.item ? `<rect class="sel" x="${34 + i * 184}" y="258" width="172" height="46" rx="8"/>` : ''}`).join('') : '');
+}
+
+// Everything the "what does it do" lesson knows: name, while browsing, while watching.
+const ABOUT = {
+  ok: ['', 'Open', 'Pause and play. Hold for double speed'], back: ['', 'Back', 'Back'],
+  x: ['', 'Make a video on the page fullscreen', 'Player controls'], y: ['', 'Search, with its own keyboard', 'Skip intro or ad, next episode'],
+  lb: ['', 'Previous titles in a Netflix row', 'Back 10 seconds'], rb: ['', 'More titles in a Netflix row', 'Forward 10 seconds'],
+  lt: ['', 'Scroll up', 'Back 1 minute'], rt: ['', 'Scroll down', 'Forward 1 minute'],
+  dpad: ['D-pad', 'Move', 'Sides skip 10 seconds, up or down shows controls'], ls: ['Left stick', 'Same as the D-pad', 'Same as the D-pad'],
+  rs: ['R3', 'Press for a pointer, push to scroll', 'Press for a pointer'], select: ['Select', 'Start page of the service', 'Start page of the service'],
+};
+const EXPLORE = Object.keys(ABOUT);
+
+const OPTIONS = { confirm: ['bottom', 'right'], style: ['retro', 'xbox', 'playstation'] };
+const optX = (row, i) => (row === 'confirm' ? 34 + i * 276 : 34 + i * 184), optW = { confirm: 264, style: 172 };
+
+const LESSONS = [
+  { title: 'Press the highlighted button', hint: 'Go by its <b>position</b>. What is printed on it does not matter here.',
+    tasks: () => [[dots('s'), 'Bottom'], [dots('e'), 'Right'], [dots('w'), 'Left'], [dots('n'), 'Top']], init: () => ({ ids: [] }), hot: () => 'sewn'[s.done.indexOf(false)] || '',
+    screen: () => BACK + text(304, 142, s.done[3] ? 'Got it' : s.done[0] ? 'Now the next one' : 'Nothing happens?', 'c') + (s.done[0] ? '' : text(304, 176, 'Press the Steam button, open the controller settings', 'c d') + text(304, 202, 'and pick the “Gamepad” template.', 'c d')),
+    spot(place) { const n = s.done.indexOf(false); if (place === 'sewn'[n]) tick(n); } },
+
+  { title: 'Make it yours', id: 'setup', hint: () => `Choose with the D-pad or by touch. You can change this later in <b>WatchDecky → Settings → Controls</b>.`,
+    tasks: () => [], init: () => ({ row: 'confirm' }), hot: () => 'dpad ' + placeOf('ok'),
+    screen: () => BACK + ['confirm', 'style'].map((row, r) => {
+      const y = r ? 214 : 66;
+      return '<g>' + text(34, y - 14, row === 'confirm' ? 'Which button confirms?' : 'What is printed on your buttons?') +
+        OPTIONS[row].map((o, i) => {
+          const on = choice[row] === o, x = optX(row, i), w = optW[row];
+          const mark = row === 'confirm'
+            ? `<g transform="translate(${x + 18} ${y + 14}) scale(2.6)">${Object.entries(DOTS).map(([p, [cx, cy]]) => `<circle cx="${cx}" cy="${cy}" r="${p === (o === 'bottom' ? 's' : 'e') ? 3 : 2}" fill="${p === (o === 'bottom' ? 's' : 'e') ? '#ff9d00' : '#7d8da0'}"/>`).join('')}</g>${text(x + 80, y + 42, o === 'bottom' ? 'Bottom' : 'Right', on ? 'on' : '')}`
+            : text(x + w / 2, y + 32, STYLES[o].name, on ? 'c on' : 'c') + text(x + w / 2, y + 60, ['s', 'e', 'w', 'n'].map((p) => STYLES[o][p]).join('  '), on ? 'c on' : 'c d');
+          return `<rect class="opt ${on ? 'on' : ''} ${on && s.row === row ? 'focus' : ''}" data-opt="${row}:${o}" x="${x}" y="${y}" width="${w}" height="76" rx="10"/><g pointer-events="none">${mark}</g>`;
+        }).join('') + '</g>';
+    }).join(''),
+    press(b) {
+      if (b === 'up' || b === 'down') s.row = s.row === 'confirm' ? 'style' : 'confirm';
+      const step = { left: -1, right: 1 }[b], list = OPTIONS[s.row];
+      if (step) choose(s.row, list[(list.indexOf(choice[s.row]) + step + list.length) % list.length]);
+    } },
+
+  { title: 'Find something to watch', hint: 'Go to the marked tile, open it, then come back.<br><b>The touchscreen works too.</b> Tap to open, swipe to scroll. Switch between touch and buttons whenever you like.',
+    tasks: () => [[cap('dpad'), 'Move to the marked tile'], [cap('ok'), 'Open it'], [cap('back'), 'Go back']],
+    init: () => ({ at: 0, open: false }), hot: () => (s.open ? placeOf('back') : s.at === 6 ? placeOf('ok') : 'dpad ls'),
+    screen: () => s.open
+      ? `${BACK}<rect class="t" x="34" y="40" width="250" height="150" rx="6"/>${text(312, 72, 'The one you picked')}<rect class="t" x="312" y="92" width="240" height="10"/><rect class="t" x="312" y="114" width="200" height="10"/><rect class="btn" x="312" y="146" width="110" height="44" rx="6"/>${text(367, 174, 'Play', 'c btnt')}`
+      : text(24, 36, 'Popular') + [...Array(8).keys()].map((i) => `<rect data-tile="${i}" class="${i === 6 ? 'goal' : 't'}" x="${tileX(i)}" y="${tileY(i)}" width="130" height="112" rx="6"/>`).join('') + `<rect class="sel move" x="-4" y="-4" width="138" height="120" rx="9" style="transform:translate(${tileX(s.at)}px,${tileY(s.at)}px)"/>`,
+    tap(i) { s.at = i; if (i === 6) { tick(0); s.open = true; tick(1); } },
+    press(b) {
+      if (s.open) { if (b === 'back') { s.open = false; tick(2); } return; }
+      const c = s.at % 4;
+      if (b === 'left' && c > 0) s.at--;
+      if (b === 'right' && c < 3) s.at++;
+      if (b === 'up' && s.at > 3) s.at -= 4;
+      if (b === 'down' && s.at < 4) s.at += 4;
+      if (s.at === 6) tick(0);
+      if (b === 'ok' && s.at === 6) { s.open = true; tick(1); }
+    } },
+
+  { title: 'Control the film', hint: 'The same buttons do the obvious thing while you watch.',
+    tasks: () => [[cap('ok'), 'Pause'], ['▶', 'Skip 10 seconds'], ['▲', 'Show the controls']],
+    init: () => ({ playing: true, pos: 30, bar: false, item: 0 }), hot: () => [placeOf('ok'), 'dpad', 'dpad'][s.done.indexOf(false)] || '',
+    screen: player,
+    press(b) {
+      if (s.bar && (b === 'left' || b === 'right')) { s.item = Math.max(0, Math.min(2, s.item + (b === 'right' ? 1 : -1))); return; }
+      if (s.bar && b === 'back') { s.bar = false; return; }
+      if (b === 'ok' && !s.bar) { s.playing = !s.playing; tick(0); }
+      const jump = { left: -10, right: 10, lb: -10, rb: 10, lt: -30, rt: 30 }[b];
+      if (jump) { s.pos = Math.max(0, Math.min(100, s.pos + jump)); note({ 30: '+1 min', '-30': '−1 min', 10: '+10 s', '-10': '−10 s' }[jump]); if (b === 'right') tick(1); }
+      if (b === 'up' || b === 'down') { s.bar = true; tick(2); }
+    } },
+
+  { title: 'What does this button do?', hint: 'Press every highlighted button once to find out.', id: 'explore',
+    tasks: () => [[`${s.seen.size} / ${EXPLORE.length}`, 'Buttons tried']], init: () => ({ seen: new Set(), last: null }),
+    hot: () => EXPLORE.filter((k) => !s.seen.has(k)).map((k) => placeOf(k) || k).join(' '),
+    screen: () => {
+      const i = ABOUT[s.last], place = placeOf(s.last), name = i && (i[0] || STYLES[choice.style][place || s.last]);
+      return BACK + (i
+        ? `<rect class="btn" x="34" y="32" width="${46 + name.length * 12}" height="42" rx="21"/>${text(57 + name.length * 6, 60, name, 'c btnt')}${text(34, 128, 'Browsing', 'd')}${text(34, 156, i[1])}${text(34, 218, 'Watching', 'd')}${text(34, 246, i[2])}`
+        : text(304, 168, 'Press any button', 'c'));
+    },
+    press(b) { const k = /^(up|down|left|right)$/.test(b) ? 'dpad' : b; if (!ABOUT[k]) return; s.last = k; s.seen.add(k); if (s.seen.size === EXPLORE.length) tick(0); } },
+
+  { title: 'When the D-pad gets stuck', hint: 'Some pages need a pointer. Touching the screen always works too.',
+    tasks: () => [['R3', 'Press the right stick'], ['L', 'Move onto the button'], [cap('ok'), 'Click']],
+    init: () => ({ on: false, x: 120, y: 90 }), hot: () => (!s.on ? 'rs' : over() ? placeOf('ok') : 'ls'),
+    screen: () => `${BACK}<rect class="t" x="34" y="36" width="300" height="14"/><rect class="t" x="34" y="66" width="420" height="14"/><rect class="t" x="34" y="96" width="360" height="14"/><rect class="${s.done[2] ? 't' : 'btn'}" x="380" y="216" width="180" height="60" rx="8"/>${text(470, 252, s.done[2] ? 'Clicked' : 'Continue', s.done[2] ? 'c' : 'c btnt')}` +
+      (s.on ? `<circle cx="${s.x}" cy="${s.y}" r="15" fill="#e50914aa" stroke="#fff" stroke-width="3"/>` : ''),
+    press(b) {
+      if (b === 'rs') { s.on = !s.on; if (s.on) tick(0); }
+      const d = { left: [-30, 0], right: [30, 0], up: [0, -30], down: [0, 30] }[b];
+      if (d) this.stick(d[0], d[1]);
+      if (b === 'ok' && s.on && over()) tick(2);
+    },
+    stick(dx, dy) { if (!s.on) return; s.x = Math.max(0, Math.min(608, s.x + dx)); s.y = Math.max(0, Math.min(326, s.y + dy)); if (over()) tick(1); } },
+
+  { title: 'Hold Start to close the service', hint: 'A short press only pauses. <b>Select + Start</b> together closes at once. Hold Start now to finish.', last: true,
+    tasks: () => [['Start', 'Hold it']], init: () => ({ held: 0 }), hot: () => 'start',
+    screen: () => `${BACK}<circle cx="304" cy="140" r="58" fill="none" stroke="#fff3" stroke-width="12"/><circle cx="304" cy="140" r="58" fill="none" stroke="#ffb02e" stroke-width="12" pathLength="100" stroke-dasharray="${Math.min(100, s.held * 100)} 100" transform="rotate(-90 304 140)"/>${text(304, 146, s.done[0] ? 'Done' : 'Hold', 'c')}${text(304, 250, 'You can practice again from the WatchDecky settings.', 'c d')}` },
+];
+const over = () => s.x > 380 && s.x < 560 && s.y > 216 && s.y < 276;
+
+// ---------- running a lesson ----------
+let at = 0, timer = 0, noteTimer = 0;
+const finished = () => !s.done.includes(false);
+function note(t) { s.note = t; clearTimeout(noteTimer); const mine = s; noteTimer = setTimeout(() => { mine.note = ''; if (s === mine) draw(); }, 900); }
+function tick(i) {
+  if (s.done[i] || s.done.slice(0, i).includes(false)) return;
+  s.done[i] = true;
+  // Nothing moves on by itself: Start continues once everything was tried, Next on the screen at any time.
+  if (finished() && LESSONS[at].last) { clearTimeout(timer); timer = setTimeout(finish, 700); }
+}
+function draw() {
+  const l = LESSONS[at], ready = finished() && !l.last;
+  svg.innerHTML = l.screen();
+  const hot = new Set(ready && l.tasks().length ? ['start'] : l.hot().split(' '));
+  for (const g of document.querySelectorAll('g[data-b]')) g.classList.toggle('hot', hot.has(g.dataset.b));
+  const now = s.done.indexOf(false);
+  $('tasks').innerHTML = l.tasks().map(([k, t], i) => `<li class="${s.done[i] ? 'done' : i === now ? 'now' : ''}"><kbd>${s.done[i] ? '✓' : k}</kbd>${t}</li>`).join('') +
+    (ready ? '<li class="now"><kbd>Start</kbd>Continue</li>' : '');
+  if (ready && l.tasks().length) $('hint').innerHTML = 'Well done! Press <b>Start</b> to continue.';
+  $('next').classList.toggle('pulse', ready);
+}
+function go(i) {
+  clearTimeout(timer);
+  if (i >= LESSONS.length) return finish();
+  at = Math.max(0, i);
+  const l = LESSONS[at];
+  freshStart = false;
+  s = l.init ? l.init() : {};
+  s.done = [];
+  s.done = l.tasks().map(() => false);
+  $('title').textContent = l.title; $('hint').innerHTML = typeof l.hint === 'function' ? l.hint() : l.hint;
+  $('back').style.visibility = at ? 'visible' : 'hidden';
+  $('skip').hidden = !service || !!l.last;
+  $('next').hidden = !!l.last && !service; $('next').textContent = l.last ? 'Start watching' : 'Next';
+  [...$('dots').children].forEach((d, n) => d.classList.toggle('on', n === at));
+  draw();
+}
+async function finish() {
+  if (!service) return go(0);
+  report();
+  await told;
+  // The extension picks this up from the address. Without lesson one it keeps the places it knew.
+  location.replace(`${service}${service.includes('#') ? '&' : '#'}watchdecky-buttons=${known ? places : 'none'}-${choice.confirm}-${choice.style}`);
+}
+function press(b) { // a role, or the name of any other button
+  LESSONS[at].press?.(b);
+  draw();
+}
+
+LESSONS.forEach(() => $('dots').append(document.createElement('i')));
+$('next').onclick = () => go(at + 1); $('back').onclick = () => go(at - 1); $('skip').onclick = finish;
+
+// ---------- input: gamepad, touch and keyboard ----------
+let freshStart = false; // Start has to be let go before it counts in a new lesson
+let was = new Set(), armed = false, startAt = 0, touchStart = false, last = performance.now(), repeat = {};
+$('stage').addEventListener('pointerdown', (e) => {
+  const { tile, opt } = e.target.dataset || {};
+  if (tile && LESSONS[at].tap) { LESSONS[at].tap(Number(tile)); return draw(); }
+  if (opt) { const [what, value] = opt.split(':'); s.row = what; choose(what, value); return draw(); }
+  const b = e.target.closest('[data-b]')?.dataset.b;
+  if (b === 'start') touchStart = true;
+  else if (b && 'sewn'.includes(b)) { if (LESSONS[at].spot) { LESSONS[at].spot(b); draw(); } else press(roleOf(b)); }
+  else if (b && b !== 'dpad') press(b);
+});
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => (touchStart = false));
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'BUTTON' && e.key === 'Enter') return;
+  const b = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back' }[e.key];
+  if (b) { e.preventDefault(); press(b); }
+});
+function poll(t) {
+  requestAnimationFrame(poll);
+  const dt = Math.min(100, t - last); last = t;
+  const now = new Set(), lit = new Set();
+  let lx = 0, ly = 0;
+  for (const p of navigator.getGamepads()) if (p) {
+    p.buttons.forEach((b, i) => b.pressed && now.add(i));
+    if (Math.hypot(p.axes[0] || 0, p.axes[1] || 0) > .2) { lx = p.axes[0]; ly = p.axes[1]; lit.add('ls'); }
+    if (Math.hypot(p.axes[2] || 0, p.axes[3] || 0) > .3) lit.add('rs');
+  }
+  if (!armed) { armed = now.size === 0; return; } // a button may still be held from launching the shortcut
+  for (const i of now) {
+    const fresh = !was.has(i);
+    if (at === 0 && i < 4) { // lesson one: the button pressed now is the one at the highlighted place
+      if (fresh && !s.ids.includes(i) && s.ids.length < 4) {
+        s.ids.push(i);
+        tick(s.ids.length - 1);
+        if (s.ids.length === 4) { places = [0, 1, 2, 3].map((n) => 'sewn'[s.ids.indexOf(n)]).join(''); known = true; }
+        draw();
+      }
+      if (s.ids.includes(i)) lit.add('sewn'[s.ids.indexOf(i)]);
+      continue;
+    }
+    const name = i < 4 ? roleOf(places[i]) : IDS[i];
+    if (!name) continue;
+    lit.add(/^(up|down|left|right)$/.test(name) ? 'dpad' : i < 4 ? places[i] : name);
+    if (fresh && name !== 'start') press(name);
+  }
+  was = now;
+  // The left stick moves the pointer in its lesson and acts as a D-pad everywhere else.
+  const l = LESSONS[at];
+  if (l.stick && (lx || ly)) { l.stick(lx * dt * .45, ly * dt * .45); draw(); } else if (l.id !== 'explore') {
+    const d = Math.max(Math.abs(lx), Math.abs(ly)) < .6 ? '' : Math.abs(lx) > Math.abs(ly) ? (lx < 0 ? 'left' : 'right') : (ly < 0 ? 'up' : 'down');
+    if (d && (repeat.d !== d || t > repeat.t)) { repeat = { d, t: t + (repeat.d === d ? 200 : 420) }; press(d); } else if (!d) repeat = {};
+  } else if (lit.has('ls') && s.last !== 'ls') press('ls');
+
+  const start = now.has(9) || touchStart;
+  if (start) lit.add('start');
+  if (!start) freshStart = true;
+  else if (freshStart && !startAt && !l.last) {
+    startAt = t;
+    if (finished()) return go(at + 1);
+    $('hint').innerHTML = l.id === 'explore' ? 'Try the rest first, or tap <b>Next</b> on the screen.' : 'Finish the steps first, or tap <b>Next</b> on the screen.';
+  }
+  if (start && !startAt) startAt = t;
+  if (l.last && !s.done[0]) {
+    const held = start && freshStart ? (t - startAt) / closeMs : 0;
+    if (held !== s.held) { s.held = held; if (held >= 1) tick(0); draw(); }
+  }
+  if (!start && startAt) startAt = 0;
+  for (const g of document.querySelectorAll('g[data-b]')) g.classList.toggle('down', lit.has(g.dataset.b));
+}
+drawButtons(); go(0); requestAnimationFrame(poll);
+</script>
+</body>
+</html>
