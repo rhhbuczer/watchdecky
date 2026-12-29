@@ -81,7 +81,7 @@ npm install
 npm run check && npm run build && npm run package
 ```
 
-To release, set the version in `package.json`, then push a matching tag such as `v2.0.1`. The workflow builds the zip and publishes it, and installed copies offer the update. Forks update from their own releases.
+To release, set the version in `package.json`, then open **Actions → Build and release → Run workflow**, or push a matching tag such as `v2.0.1`. The workflow builds the zip and publishes it, and installed copies offer the update. Forks update from their own releases.
 
 To set covers automatically for everyone, request a SteamGridDB API key for your project and save it as the repository secret `SGDB_API_KEY`. The workflow puts it into the zip, where anyone can read it, so use a separate key and never one that belongs to another project.
 
