@@ -24,9 +24,12 @@ else
   URL="$(head -n1 -- "$DIR/services/$ID.url")" || exit 1
   [[ "$URL" =~ ^https?:// ]] || { echo "Invalid address: $URL" >&2; exit 1; }
   # Show the controls guide once, then continue to the service.
+  # Sites that get the gamepad for themselves do not need it.
   PAGE=start
-  [[ -e "$DIR/guide-seen" ]] || PAGE=guide
-  touch "$DIR/guide-seen"
+  if ! grep -qs '"controls": false' -- "$DIR/services/$ID.site.json"; then
+    [[ -e "$DIR/guide-seen" ]] || PAGE=guide
+    touch "$DIR/guide-seen"
+  fi
   BUTTONS="$(cat -- "$DIR/buttons" 2>/dev/null)"
   [[ "$BUTTONS" =~ ^[a-z0-9=\&]+$ ]] || BUTTONS=
   if [[ "$PAGE" == guide ]]; then # lets the guide hand its choice back to the plugin
@@ -43,6 +46,13 @@ RUNNING="--user-data-dir=$PROFILE( |\$)"
 if pkill -TERM -f -- "$RUNNING"; then
   for _ in {1..30}; do pgrep -f -- "$RUNNING" >/dev/null || break; sleep 0.2; done
 fi
+
+# The extension gets access to exactly what this site needs, and only while it is open.
+for FILE in manifest site; do
+  FROM="$DIR/services/$ID.$FILE.json"
+  [[ -e "$FROM" ]] || FROM="$DIR/$FILE.json"
+  cp -- "$FROM" "$DIR/extension/$FILE.json" || exit 1
+done
 
 mkdir -p "$PROFILE/Default"
 chmod 700 "$PROFILE"

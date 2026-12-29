@@ -3,5 +3,5 @@
     "checkJs": true, "allowJs": true, "noEmit": true, "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": [], "typeRoots": []
   },
-  "files": ["../defaults/ext/nav.js", "../defaults/ext/keyboard.js", "../defaults/ext/bg.js", "../defaults/ext/page.js"]
+  "files": ["../defaults/ext/nav.js", "../defaults/ext/keyboard.js", "../defaults/ext/touch.js", "../defaults/ext/close.js", "../defaults/ext/bg.js", "../defaults/ext/page.js"]
 }

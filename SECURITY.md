@@ -5,7 +5,8 @@
 - Runs as your user, never as root.
 - While the guide is open, a small listener on this device (127.0.0.1, random port, secret address) receives the chosen button layout. It accepts nothing else and ends with the browser.
 - You sign in on the service's own page. The extension does not read form values, except the text in a search box while its own keyboard is open, and makes no network requests. It stores only your button layout, and per open tab whether it shows your service (in memory, until the browser closes).
-- The extension only runs on the built-in services and the sites you add. It does not run on third-party sign-in pages such as Google's.
+- Gamepad control only runs on the built-in services and the sites you add. It does not run on third-party sign-in pages such as Google's.
+- The one exception is a site of your own with *Stay on this site* turned off. While it is open, a small script (`close.js`) runs on every page, because closing has to work wherever the site leads. It watches Select and Start and reads nothing from the page. For regular websites `touch.js` adds finger scrolling. `launch.sh` gives the extension this access when such a site is opened, and takes it back when you open any other service.
 - It watches the addresses your tabs open to block ads that lead to other sites. The addresses are checked on the device and not stored or sent.
 - Uses a browser profile of its own, readable only by your user, with password saving turned off. The browser runs in the Flatpak sandbox, without access to your desktop and download folders.
 - Custom services need `https://`, except on your home network.

@@ -1,7 +1,8 @@
 // Service worker: closes windows, remembers the button layout and keeps ads from taking over the screen.
 // A kiosk window has no back button or tab strip, so a page outside the service would be a dead end.
 
-const patterns = chrome.runtime.getManifest().content_scripts[0].matches.map((m) => m.split('/')[2]);
+// "*" is among them while a site is open that may lead anywhere ("Stay on this site" is off).
+const patterns = chrome.runtime.getManifest().content_scripts.flatMap((c) => c.matches).map((m) => m.split('/')[2]);
 const AD = /(^|\.)(doubleclick\.net|googleadservices\.com|googlesyndication\.com|adservice\.google\.[a-z.]+)$/;
 // Sign-in, consent and payment pages may live on other sites and stay reachable.
 const ACCOUNT_HOST = /(^|\.)(accounts\.google\.com|appleid\.apple\.com|facebook\.com|paypal\.com|disney\.com|go\.com|bamgrid\.com)$/;
@@ -12,7 +13,7 @@ function kind(address) {
   try { u = new URL(address); } catch { return 'other'; }
   if (!/^https?:$/.test(u.protocol)) return 'other';
   const h = u.hostname;
-  if (patterns.some((p) => (p.startsWith('*.') ? h === p.slice(2) || h.endsWith(p.slice(1)) : h === p))) return 'service';
+  if (patterns.some((p) => p === '*' || (p.startsWith('*.') ? h === p.slice(2) || h.endsWith(p.slice(1)) : h === p))) return 'service';
   if (AD.test(h)) return 'external';
   return ACCOUNT_HOST.test(h) || ACCOUNT_WORD.test(h + u.pathname) ? 'account' : 'external';
 }
@@ -22,14 +23,17 @@ let configAt = 0, configNow = null;
 function config() {
   if (!configNow || Date.now() - configAt > 1500) {
     configAt = Date.now();
-    configNow = fetch(chrome.runtime.getURL('config.json'), { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+    const read = (file) => fetch(chrome.runtime.getURL(file), { cache: 'no-store' }).then((r) => r.json()).catch(() => ({}));
+    configNow = Promise.all(['config.json', 'site.json'].map(read)).then(([all, site]) => ({ ...all, ...site }));
   }
   return configNow;
 }
 const blocking = async () => (await config()).blockLinks !== false;
 chrome.runtime.onMessage.addListener((m, _, reply) => {
-  if (m !== 'config') return false;
-  config().then(reply);
+  if (m === 'config') config().then(reply);
+  else if (m === 'hint') { // true once per start
+    chrome.storage.session.get('hinted').then(({ hinted }) => { chrome.storage.session.set({ hinted: true }); reply(!hinted); });
+  } else return false;
   return true;
 });
 // Per tab: what it shows, and which tab opened it. Kept in memory only, until the browser closes.

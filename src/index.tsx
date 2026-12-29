@@ -3,9 +3,10 @@ import { ButtonItem, DialogButton, Field, Focusable, Navigation, PanelSection, P
 import { useEffect } from "react";
 import { api, guard, say } from "./api";
 import { AboutModal } from "./modals";
+import { NEWS, isNews } from "./news";
 import { ROUTE, Settings } from "./pages";
 import { adoptShortcuts, launch } from "./steam";
-import { inLibrary, installUpdate, prepare, refresh, stop, useFresh, useStore } from "./store";
+import { inLibrary, installUpdate, prepare, refresh, run, stop, useFresh, useStore } from "./store";
 
 /** Finishes the move from a former name of this plugin. */
 async function adopt() {
@@ -38,6 +39,12 @@ function Panel() {
       {update && (
         <PanelSection title="Update available">
           <PanelSectionRow><ButtonItem layout="below" description={update.notes} onClick={installUpdate}>Install {update.version}</ButtonItem></PanelSectionRow>
+        </PanelSection>
+      )}
+      {isNews(st.newsSeen) && (
+        <PanelSection title={`New in ${NEWS.version}`}>
+          {NEWS.items.map((text) => <PanelSectionRow key={text}><div style={{ fontSize: 13, lineHeight: 1.4, padding: "4px 0" }}>{text}</div></PanelSectionRow>)}
+          <PanelSectionRow><ButtonItem layout="below" onClick={() => run(api.newsSeen)}>Got it</ButtonItem></PanelSectionRow>
         </PanelSection>
       )}
       {job?.running ? (

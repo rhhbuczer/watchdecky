@@ -1,14 +1,16 @@
 import { callable, toaster } from "@decky/api";
 import type { Artwork } from "./steam";
 
-export type Service = { id: string; name: string; url: string; custom: boolean; appid?: number | null };
+/** What a site is for, and so what the gamepad does there. */
+export type Kind = "video" | "game" | "web";
+export type Service = { id: string; name: string; url: string; custom: boolean; kind: Kind; controls: boolean; stay: boolean; appid?: number | null };
 export type Job = { running: boolean; text: string; error: string };
 export type Engine = "chromium" | "chrome";
 export type Confirm = "bottom" | "right";
 export type Style = "retro" | "xbox" | "playstation";
 export type Status = {
   browser: boolean; drm: boolean; extension: boolean; job: Job; engine: Engine; scale: number; confirm: Confirm; style: Style;
-  closeMs: number; aboutSeen: boolean; repo: string;
+  closeMs: number; aboutSeen: boolean; newsSeen: string; repo: string;
   artKey: "own" | "built-in" | ""; adopt: boolean; blockLinks: boolean;
   updates: boolean; canUpdate: boolean; version: string; script: string; dir: string; services: Service[];
 };
@@ -31,7 +33,9 @@ export const api = {
   setBlockLinks: callable<[boolean], void>("set_block_links"),
   adopted: callable<[], void>("adopted"),
   setUpdates: callable<[boolean], void>("set_updates"),
-  addCustom: callable<[string, string], Service>("add_custom"),
+  newsSeen: callable<[], void>("news_seen"),
+  addCustom: callable<[string, string, Kind], Service>("add_custom"),
+  setCustom: callable<[string, "controls" | "stay", boolean], void>("set_custom"),
   removeCustom: callable<[string], void>("remove_custom"),
   setAppid: callable<[string, number | null], void>("set_appid"),
   replayGuide: callable<[], void>("replay_guide"),

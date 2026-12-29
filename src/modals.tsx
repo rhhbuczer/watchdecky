@@ -1,6 +1,6 @@
 import { ConfirmModal, TextField, ToggleField } from "@decky/ui";
 import { type ReactNode, useState } from "react";
-import { type Browser, type Engine, type Service, api, guard, say } from "./api";
+import { type Browser, type Engine, type Kind, type Service, api, guard, say } from "./api";
 import { removeCollection, removeFromLibrary } from "./steam";
 
 export function About({ repo }: { repo: string }) {
@@ -12,6 +12,10 @@ export function About({ repo }: { repo: string }) {
       <div>
         WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to
         Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons.
+      </div>
+      <div style={{ marginTop: 6 }}>
+        On a site of your own that may leave its address, closing with Select + Start works on every page you reach from it. For that,
+        WatchDecky watches those two buttons there, and your finger for scrolling on websites. It does not read the pages.
       </div>
       <div style={{ marginTop: 6 }}>
         Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
@@ -83,15 +87,22 @@ export function FormModal({ title, ok, children, valid, submit, closeModal }: {
   );
 }
 
-export function AddModal({ closeModal, done }: { closeModal?: () => void; done: (s: Service) => void }) {
+const ADD: Record<Kind, [title: string, note: string]> = {
+  video: ["Add a video service", "WatchDecky controls this site with your gamepad."],
+  game: ["Add a game service", "Your gamepad goes straight to the site. Hold Select + Start to close it."],
+  web: ["Add a website", "Use the touchscreen to get around. Hold Select + Start to close it."],
+};
+
+export function AddModal({ kind, closeModal, done }: { kind: Kind; closeModal?: () => void; done: (s: Service) => void }) {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("https://");
+  const [title, note] = ADD[kind];
   return (
-    <FormModal title="Add a service" ok="Add" valid={!!name.trim() && url.trim().length > 8} closeModal={closeModal}
-      submit={async () => done(await api.addCustom(name, url))}>
+    <FormModal title={title} ok="Add" valid={!!name.trim() && url.trim().length > 8} closeModal={closeModal}
+      submit={async () => done(await api.addCustom(name, url, kind))}>
       <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} />
       <TextField label="Address" value={url} onChange={(e) => setUrl(e.target.value)} />
-      <p>Only add sites you trust. Gamepad control will be allowed on this site.</p>
+      <p>{note} Only add sites you trust.</p>
     </FormModal>
   );
 }

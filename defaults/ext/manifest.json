@@ -17,6 +17,7 @@
       "js": [
         "config.js",
         "keyboard.js",
+        "touch.js",
         "nav.js"
       ]
     },

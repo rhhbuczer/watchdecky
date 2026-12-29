@@ -1,6 +1,6 @@
 import { ButtonItem, ConfirmModal, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, SidebarNavigation, SliderField, ToggleField, showModal } from "@decky/ui";
-import { type ComponentType, type ReactNode, useMemo } from "react";
-import { type Status, type Style, api, guard, say } from "./api";
+import { type ComponentType, Fragment, type ReactNode, useMemo } from "react";
+import { type Kind, type Service, type Status, type Style, api, guard, say } from "./api";
 import { About, AddModal, KeyModal, RemoveModal } from "./modals";
 import { exists, launch } from "./steam";
 import { checkUpdate, inLibrary, installUpdate, prepare, refreshArt, removeService, run, toggleService, useFresh, useStore } from "./store";
@@ -34,24 +34,42 @@ function buttons(st: Status) {
 type PageProps = { st: Status; busy: boolean; working: boolean };
 const Row = ({ children }: { children: ReactNode }) => <PanelSectionRow>{children}</PanelSectionRow>;
 
-function Services({ st, busy }: PageProps) {
-  const custom = st.services.filter((s) => s.custom);
+const GROUPS: { kind: Kind; title: string; add: string; hint: string }[] = [
+  { kind: "video", title: "Video streaming", add: "Add a video service", hint: "Any video site, for example a local streaming service." },
+  { kind: "game", title: "Game streaming", add: "Add a game service", hint: "For example Amazon Luna. The gamepad goes straight to the game." },
+  { kind: "web", title: "Regular websites", add: "Add a website", hint: "For touch. Turn on video mode to use the gamepad." },
+];
+
+/** The switches of a site the user added, below its own one. */
+function Options({ s, busy }: { s: Service; busy: boolean }) {
+  const change = (option: "controls" | "stay") => (on: boolean) => run(() => api.setCustom(s.id, option, on));
   return (
     <>
-      <PanelSection title="In your library">
-        {st.services.map((s) => (
-          <Row key={s.id}><ToggleField label={s.name} checked={exists(s.appid)} disabled={busy} onChange={(v) => toggleService(s, v)} /></Row>
-        ))}
-      </PanelSection>
-      <PanelSection title="Your own services">
-        <Row>
-          <ButtonItem layout="below" disabled={busy} description="Any website works, for example a local streaming service."
-            onClick={() => showModal(<AddModal done={(s) => toggleService(s, true)} />)}>Add a service</ButtonItem>
-        </Row>
-        {custom.map((s) => (
-          <Row key={s.id}><ButtonItem label={s.name} description={s.url} disabled={busy} onClick={() => removeService(s)}>Remove</ButtonItem></Row>
-        ))}
-      </PanelSection>
+      {s.kind !== "video" && (
+        <Row><ToggleField indentLevel={1} label="Use controls (video mode)" description="The gamepad moves between things on the page, as in video services."
+          checked={s.controls} disabled={busy} onChange={change("controls")} /></Row>
+      )}
+      <Row><ToggleField indentLevel={1} label="Stay on this site" description="Blocks links and ads that lead to other sites. Sign-in pages still open."
+        checked={s.stay} disabled={busy} onChange={change("stay")} /></Row>
+      <Row><ButtonItem indentLevel={1} label={s.url.replace(/^https?:\/\/(www\.)?|\/$/g, "")} disabled={busy} onClick={() => removeService(s)}>Remove</ButtonItem></Row>
+    </>
+  );
+}
+
+function Services({ st, busy }: PageProps) {
+  return (
+    <>
+      {GROUPS.map(({ kind, title, add, hint }) => (
+        <PanelSection key={kind} title={title}>
+          {st.services.filter((s) => s.kind === kind).map((s) => (
+            <Fragment key={s.id}>
+              <Row><ToggleField label={s.name} description={s.custom ? "In your library" : undefined} checked={exists(s.appid)} disabled={busy} onChange={(v) => toggleService(s, v)} /></Row>
+              {s.custom && <Options s={s} busy={busy} />}
+            </Fragment>
+          ))}
+          <Row><ButtonItem layout="below" disabled={busy} description={hint} onClick={() => showModal(<AddModal kind={kind} done={(s) => toggleService(s, true)} />)}>{add}</ButtonItem></Row>
+        </PanelSection>
+      ))}
     </>
   );
 }
@@ -70,6 +88,7 @@ function shortcuts(st: Status): [ReactNode, string, string?][] {
     ["Select", "start page of the service", "start page of the service"],
     ["Start", "pause and play, hold to close", "pause and play, hold to close"],
     ["Select + Start", "Close at once."],
+    ["In games and on websites", "The gamepad belongs to the site. Hold Select + Start to close."],
     [<>Steam + {left}</>, "Steam keyboard, for signing in and other text."],
   ];
 }
@@ -81,7 +100,7 @@ const Pair = ({ button, does }: { button: ReactNode; does: string }) => (
 );
 
 function Controls({ st, busy }: PageProps) {
-  const mine = inLibrary(st);
+  const [practice] = inLibrary(st).filter((s) => s.controls);
   const mapped = buttons(st);
   return (
     <>
@@ -107,17 +126,17 @@ function Controls({ st, busy }: PageProps) {
       </PanelSection>
       <PanelSection title="Closing">
         <Row>
-          <DropdownItem label="Hold Start to close" description="Select + Start together always closes at once." disabled={busy} selectedOption={st.closeMs}
+          <DropdownItem label="Hold Start to close" description="Select + Start closes at once. In games and on websites, hold both this long." disabled={busy} selectedOption={st.closeMs}
             rgOptions={[{ data: 700, label: "Short (0.7 s)" }, { data: 1500, label: "Normal (1.5 s)" }, { data: 3000, label: "Long (3 s)" }]}
             onChange={(o) => run(() => api.setCloseMs(o.data))} />
         </Row>
       </PanelSection>
       <PanelSection title="Practice">
-        {mine.length > 0 && (
+        {practice && (
           <Row>
-            <ButtonItem layout="below" description={`Opens ${mine[0].name} afterwards.`} onClick={() => guard(async () => {
+            <ButtonItem layout="below" description={`Opens ${practice.name} afterwards.`} onClick={() => guard(async () => {
               await api.replayGuide();
-              launch(mine[0].appid!);
+              launch(practice.appid!);
             })}>Practice the controls</ButtonItem>
           </Row>
         )}
@@ -188,7 +207,7 @@ function BrowserPage({ st, busy, working }: PageProps) {
       </PanelSection>
       <PanelSection title="Privacy">
         <Row>
-          <ToggleField label="Block ads that open other pages" description="Sign-in and payment pages still open." checked={st.blockLinks} onChange={(v) => run(() => api.setBlockLinks(v))} />
+          <ToggleField label="Block ads that open other pages" description="For the built-in services. Your own sites have their own switch. Sign-in and payment pages still open." checked={st.blockLinks} onChange={(v) => run(() => api.setBlockLinks(v))} />
         </Row>
         <Row>
           <ButtonItem layout="below" disabled={busy} description="Deletes cookies and all other browsing data of WatchDecky." onClick={() => showModal(

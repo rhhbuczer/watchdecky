@@ -2,7 +2,7 @@
 
 A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that puts streaming services in Game Mode and lets you control them entirely with your gamepad.
 
-- YouTube, Netflix, HBO Max, Prime Video and Disney+, plus any site you add yourself
+- YouTube, Netflix, HBO Max, Prime Video and Disney+, plus any site you add yourself: video, game streaming or a regular website
 - D-pad navigation, player controls, skip intro, fullscreen, and a pointer for stubborn pages
 - Ads that try to open another page are blocked, so you never get stuck outside the service
 - A **WatchDecky** collection in your Steam library, with covers and icons from SteamGridDB
@@ -49,6 +49,19 @@ The search keyboard opens by itself: confirm types, left deletes, top adds a spa
 
 Touch works as well: tap to open, swipe to scroll.
 
+## Your own sites
+
+Add them under **Settings → Services**, in one of three groups:
+
+| | Video streaming | Game streaming | Regular websites |
+|---|---|---|---|
+| Meant for | Video sites | Cloud gaming in the browser | Everything else, by touch |
+| Use controls (video mode) | Always on | Off, the gamepad belongs to the game | Off |
+| Stay on this site | On | Off | Off |
+| To close | Hold Start, or Select + Start | Hold Select + Start | Hold Select + Start |
+
+You can change the switches for each site. They apply the next time you open it.
+
 ## Good to know
 
 - **Video quality.** Linux browsers only have software DRM, so most services limit them to SD or 720p. The plugin cannot change that.
@@ -65,7 +78,7 @@ See [SECURITY.md](SECURITY.md) for how your data is handled.
 
 Made by buczer with extensive help from Claude AI. Free and open source, provided as is. Use it at your own risk.
 
-**Your data.** WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons. Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
+**Your data.** WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons. On a site of your own that may leave its address, closing with Select + Start works on every page you reach from it; for that, WatchDecky watches those two buttons there, and your finger for scrolling on websites, but does not read the pages. Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
 
 **Safer sign-in**
 

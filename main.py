@@ -40,6 +40,8 @@ DEFAULT_CONFIRM = "right" if RETRO else "bottom"
 DEFAULT_STYLE = "retro" if RETRO else "xbox"
 CONFIRM = ("bottom", "right")
 STYLES = ("retro", "xbox", "playstation")
+# Kinds of own sites, and how their switches start: gamepad control (always on for video), stay on this site.
+KINDS = {"video": (True, True), "game": (False, False), "web": (False, False)}
 GUIDE_REV = 5  # raise it when everyone should see the guide again
 REPO = "rhhbuczer/watchdecky"
 
@@ -132,11 +134,13 @@ class Plugin:
         self.update_cache = (0, None)
         self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True,
                     "block_links": True, "adopt": False,
-                    "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False}
+                    "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False, "news_seen": ""}
         try:
             self.cfg.update(json.loads(SETTINGS.read_text("utf-8")))
         except FileNotFoundError:
             self._adopt()
+            if not self.cfg["adopt"]:
+                self.cfg["news_seen"] = self._version()  # nothing is news on a first install
         except ValueError:
             decky.logger.exception("Settings are damaged, starting over")
         self._migrate()
@@ -164,6 +168,9 @@ class Plugin:
         for sid, (name, url) in RETIRED.items():
             if sid in self.cfg["appids"] and sid not in known:
                 self.cfg["custom"].append({"id": sid, "name": name, "url": url})
+        for c in self.cfg["custom"]:  # up to version 1.5 all of them were video sites, with one switch for blocking
+            if c.get("kind") not in KINDS:
+                c.update(kind="video", controls=True, stay=self.cfg["block_links"])
         self._save()
 
     def _adopt(self):
@@ -213,9 +220,13 @@ class Plugin:
     def _profile(self):
         return HOME / ".var/app" / self._app / "watchdecky"
 
-    def _files(self):
+    @property
+    def _src(self):
         # The Decky CLI unpacks defaults/ into the plugin folder itself.
-        src = PLUGIN if (PLUGIN / "launch.sh").exists() else PLUGIN / "defaults"
+        return PLUGIN if (PLUGIN / "launch.sh").exists() else PLUGIN / "defaults"
+
+    def _files(self):
+        src = self._src
         for name in ("ext", "guide"):
             origin = src / name if (src / name).exists() else PLUGIN / name
             target = EXT if name == "ext" else DIR / name
@@ -228,14 +239,31 @@ class Plugin:
         self._engine_files()
 
     def _sites(self):
-        """Service addresses, plus an extension manifest limited to exactly these sites."""
+        """Service addresses, and extension manifests limited to what each site needs. launch.sh puts the right one in place."""
         for sid, _, url in self._all():
             write(SITES / f"{sid}.url", url + "\n")
-        manifest = json.loads((EXT / "manifest.json").read_text("utf-8"))
-        manifest["version"] = self._version()  # a new version makes the browser drop its cached service worker
-        manifest["content_scripts"][0]["matches"] = sorted(
-            {m for b in BUILTIN for m in b[4]} | {m for c in self.cfg["custom"] for m in match_patterns(c["url"])})
-        write(EXT / "manifest.json", json.dumps(manifest, indent=2))
+        base = json.loads((self._src / "ext/manifest.json").read_text("utf-8"))
+        base["version"] = self._version()  # a new version makes the browser drop its cached service worker
+        control = base["content_scripts"]
+        control[0]["matches"] = sorted({m for b in BUILTIN for m in b[4]} |
+                                       {m for c in self.cfg["custom"] if c["controls"] for m in match_patterns(c["url"])})
+        for path in (EXT / "manifest.json", DIR / "manifest.json"):
+            write(path, json.dumps(base, indent=2))
+        for path in (EXT / "site.json", DIR / "site.json"):
+            write(path, "{}\n")
+        for c in self.cfg["custom"]:
+            write(SITES / f"{c['id']}.site.json", json.dumps({"blockLinks": c["stay"], "controls": c["controls"]}) + "\n")
+            special = SITES / f"{c['id']}.manifest.json"
+            if c["controls"] and c["stay"]:
+                special.unlink(missing_ok=True)
+                continue
+            own = match_patterns(c["url"])
+            # Closing has to work wherever the site leads. It is all that runs there, plus finger scrolling on websites.
+            close = {"matches": own if c["stay"] else ["*://*/*"], "run_at": "document_idle",
+                     "js": ["config.js"] + ["touch.js"] * (c["kind"] == "web") + ["close.js"]}
+            if c["controls"]:
+                close["exclude_matches"] = own
+            write(special, json.dumps({**base, "content_scripts": [{**control[0], "matches": own}] * c["controls"] + [close]}, indent=2))
 
     def _engine_files(self):
         write(DIR / "engine", self.cfg["engine"] + "\n")
@@ -324,6 +352,7 @@ class Plugin:
             "style": self.cfg["style"],
             "closeMs": self.cfg["close_ms"],
             "aboutSeen": self.cfg["about_seen"],
+            "newsSeen": self.cfg["news_seen"],
             "repo": self._repo() or REPO,
             "updates": self.cfg["updates"],
             "canUpdate": bool(self._repo()),
@@ -331,8 +360,9 @@ class Plugin:
             "script": str(DIR / "launch.sh"),
             "dir": str(DIR),
             "services": [
-                {"id": s, "name": n, "url": u, "custom": i >= len(BUILTIN), "appid": self.cfg["appids"].get(s)}
-                for i, (s, n, u) in enumerate(self._all())
+                {"kind": "video", "controls": True, "stay": self.cfg["block_links"], **c,
+                 "custom": custom, "appid": self.cfg["appids"].get(c["id"])}
+                for custom, c in [(False, dict(zip(("id", "name", "url"), b))) for b in BUILTIN] + [(True, c) for c in self.cfg["custom"]]
             ],
         }
 
@@ -398,6 +428,10 @@ class Plugin:
         self.cfg["about_seen"] = True
         self._save()
 
+    async def news_seen(self):
+        self.cfg["news_seen"] = self._version()
+        self._save()
+
     async def set_block_links(self, on):
         self.cfg["block_links"] = bool(on)
         self._save()
@@ -443,7 +477,9 @@ class Plugin:
         finally:
             self.job["running"] = False
 
-    async def add_custom(self, name, url):
+    async def add_custom(self, name, url, kind="video"):
+        if kind not in KINDS:
+            raise ValueError("Unknown category")
         name = re.sub(r"[\x00-\x1f]", "", str(name or "")).strip()[:40]
         if not name:
             raise ValueError("Enter a name")
@@ -452,11 +488,21 @@ class Plugin:
             match_patterns(url)
         except UnicodeError:
             raise ValueError("Invalid address") from None
-        item = {"id": "custom-" + uuid.uuid4().hex[:8], "name": name, "url": url}
+        item = {"id": "custom-" + uuid.uuid4().hex[:8], "name": name, "url": url,
+                "kind": kind, "controls": KINDS[kind][0], "stay": KINDS[kind][1]}
         self.cfg["custom"].append(item)
         self._save()
         self._sites()
         return item
+
+    async def set_custom(self, sid, option, on):
+        """Changes one switch of an own site. Applies the next time it is opened."""
+        item = next(c for c in self.cfg["custom"] if c["id"] == sid)
+        if option not in ("controls", "stay") or (option == "controls" and item["kind"] == "video"):
+            raise ValueError("This cannot be changed")
+        item[option] = bool(on)
+        self._save()
+        self._sites()
 
     async def remove_custom(self, sid):
         if any(c["id"] == sid for c in self.cfg["custom"]):
@@ -464,7 +510,8 @@ class Plugin:
             self.cfg["appids"].pop(sid, None)
             self._save()
             self._sites()
-            (SITES / f"{sid}.url").unlink(missing_ok=True)
+            for end in ("url", "site.json", "manifest.json"):
+                (SITES / f"{sid}.{end}").unlink(missing_ok=True)
             shutil.rmtree(DIR / "art" / sid, ignore_errors=True)
 
     async def set_appid(self, sid, appid):
