@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { type Job, type Service, type Status, type Update, api, fail, guard, say } from "./api";
+import { type Engine, type Job, type Service, type Status, type Update, api, fail, guard, say } from "./api";
 import { type Artwork, addToLibrary, exists, removeFromLibrary, setArtwork } from "./steam";
 
 // One state shared by the quick access panel and the settings pages.
@@ -57,8 +57,8 @@ export const run = async (action: () => Promise<unknown>) => {
   set({ busy: false });
 };
 
-export const prepare = () => guard(async () => {
-  await api.prepare();
+export const prepare = (engine: Engine) => guard(async () => {
+  await api.prepare(engine);
   set({ job: { running: true, text: "Starting…", error: "" } });
   watchJob();
 });

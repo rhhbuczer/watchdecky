@@ -60,7 +60,9 @@ Add them under **Settings → Services**, in one of three groups:
 | Stay on this site | On | Off | Off |
 | To close | Hold Start, or Select + Start | Hold Select + Start | Hold Select + Start |
 
-You can change the switches for each site. They apply the next time you open it.
+Every service has a tick, which puts it into your Steam library, and a gear with its settings. They apply the next time you open it.
+
+**Use Google Chrome** in those settings moves a single service to Chrome, for sites that do not work in Chromium. Chrome keeps its own sign-ins and needs its one-time setup in Desktop Mode.
 
 ## Good to know
 

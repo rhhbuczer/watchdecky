@@ -1,7 +1,8 @@
-import { ConfirmModal, TextField, ToggleField } from "@decky/ui";
+import { ButtonItem, ConfirmModal, Field, TextField, ToggleField, showModal } from "@decky/ui";
 import { type ReactNode, useState } from "react";
 import { type Browser, type Engine, type Kind, type Service, api, guard, say } from "./api";
 import { removeCollection, removeFromLibrary } from "./steam";
+import { prepare, removeService, run, useStore } from "./store";
 
 export function About({ repo }: { repo: string }) {
   const head = { fontWeight: 700, margin: "12px 0 4px" };
@@ -104,6 +105,42 @@ export function AddModal({ kind, closeModal, done }: { kind: Kind; closeModal?: 
       <TextField label="Address" value={url} onChange={(e) => setUrl(e.target.value)} />
       <p>{note} Only add sites you trust.</p>
     </FormModal>
+  );
+}
+
+/** The settings of one service. Every switch takes effect the next time it is opened. */
+export function SiteModal({ id, closeModal }: { id: string; closeModal?: () => void }) {
+  const { st, busy, job } = useStore();
+  const s = st?.services.find((x) => x.id === id);
+  if (!st || !s) return null;
+  const chrome = st.engines.find((e) => e.id === "chrome");
+  const inChrome = s.engine === "chrome";
+  return (
+    <ConfirmModal strTitle={s.name} strOKButtonText="Done" bAlertDialog closeModal={closeModal} onOK={closeModal} onCancel={closeModal}>
+      {s.custom && s.kind !== "video" && (
+        <ToggleField label="Use controls (video mode)" description="The gamepad moves between things on the page."
+          checked={s.controls} disabled={busy} onChange={(on) => run(() => api.setCustom(id, "controls", on))} />
+      )}
+      {s.custom && (
+        <ToggleField label="Stay on this site" description="Blocks links and ads that lead to other sites."
+          checked={s.stay} disabled={busy} onChange={(on) => run(() => api.setCustom(id, "stay", on))} />
+      )}
+      <ToggleField label="Use Google Chrome" description="A separate browser: you sign in again there. Needs a one-time setup in Desktop Mode."
+        checked={inChrome} disabled={busy || job?.running} onChange={(on) => run(() => api.setBrowser(id, on ? "chrome" : "chromium"))} />
+      {inChrome && job?.running && <Field label={job.text} />}
+      {inChrome && !job?.running && !chrome?.ready && (
+        <ButtonItem layout="below" disabled={busy} onClick={() => prepare("chrome")}>Install Google Chrome</ButtonItem>
+      )}
+      {inChrome && chrome?.ready && !chrome.extension && (
+        <Field label="Finish in Desktop Mode" description={'Open "WatchDecky Setup" from the application menu and follow the pictures.'} />
+      )}
+      {s.custom && (
+        <ButtonItem label="Remove this site" description={s.url} disabled={busy} onClick={() => showModal(
+          <ConfirmModal strTitle={`Remove ${s.name}?`} strOKButtonText="Remove" bDestructiveWarning
+            strDescription="Deletes the site and its shortcut. To only hide it from your library, take away its tick instead."
+            onOK={() => { closeModal?.(); void removeService(s); }} />)}>Remove</ButtonItem>
+      )}
+    </ConfirmModal>
   );
 }
 

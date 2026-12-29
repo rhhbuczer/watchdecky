@@ -1,10 +1,10 @@
 /** Shown once in the panel after an update, until it is dismissed. */
 export const NEWS = {
-  version: "1.6.0",
+  version: "1.6.1",
   items: [
-    "Services now has three groups: video streaming, game streaming and regular websites.",
-    "In game streaming the gamepad goes straight to the game. Hold Select + Start to close it.",
-    "Your own sites have switches for gamepad control and for staying on the site.",
+    "Games no longer load forever in Chromium.",
+    "Services is a simple list now. Press the gear for the settings of a service.",
+    "Any service can use Google Chrome while the others stay in Chromium.",
   ],
 };
 

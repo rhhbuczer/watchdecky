@@ -1,9 +1,9 @@
-import { ButtonItem, ConfirmModal, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, SidebarNavigation, SliderField, ToggleField, showModal } from "@decky/ui";
-import { type ComponentType, Fragment, type ReactNode, useMemo } from "react";
+import { ButtonItem, ConfirmModal, DialogButton, DropdownItem, Field, Focusable, Navigation, PanelSection, PanelSectionRow, SidebarNavigation, SliderField, ToggleField, showModal } from "@decky/ui";
+import { type ComponentType, type ReactNode, useMemo } from "react";
 import { type Kind, type Service, type Status, type Style, api, guard, say } from "./api";
-import { About, AddModal, KeyModal, RemoveModal } from "./modals";
+import { About, AddModal, KeyModal, RemoveModal, SiteModal } from "./modals";
 import { exists, launch } from "./steam";
-import { checkUpdate, inLibrary, installUpdate, prepare, refreshArt, removeService, run, toggleService, useFresh, useStore } from "./store";
+import { checkUpdate, inLibrary, installUpdate, prepare, refreshArt, run, toggleService, useFresh, useStore } from "./store";
 
 export const ROUTE = "/watchdecky";
 type Place = "n" | "w" | "e" | "s";
@@ -37,35 +37,40 @@ const Row = ({ children }: { children: ReactNode }) => <PanelSectionRow>{childre
 const GROUPS: { kind: Kind; title: string; add: string; hint: string }[] = [
   { kind: "video", title: "Video streaming", add: "Add a video service", hint: "Any video site, for example a local streaming service." },
   { kind: "game", title: "Game streaming", add: "Add a game service", hint: "For example Amazon Luna. The gamepad goes straight to the game." },
-  { kind: "web", title: "Regular websites", add: "Add a website", hint: "For touch. Turn on video mode to use the gamepad." },
+  { kind: "web", title: "Regular websites", add: "Add a website", hint: "For touch. To use the gamepad, turn on video mode in its settings." },
 ];
 
-/** The switches of a site the user added, below its own one. */
-function Options({ s, busy }: { s: Service; busy: boolean }) {
-  const change = (option: "controls" | "stay") => (on: boolean) => run(() => api.setCustom(s.id, option, on));
+const square = { width: 44, minWidth: 0, height: 40, padding: 0, display: "flex", alignItems: "center", justifyContent: "center" };
+const Gear = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-label="Settings">
+    <path d="M10 2h4l.5 2.9 1.7.7 2.4-1.7 2.8 2.8-1.7 2.4.7 1.7 2.9.5v4l-2.9.5-.7 1.7 1.7 2.4-2.8 2.8-2.4-1.7-1.7.7L14 24h-4l-.5-2.3-1.7-.7-2.4 1.7-2.8-2.8 1.7-2.4-.7-1.7L.7 15.300v-4l2.900-.5.7-1.700-1.700-2.400 2.800-2.800 2.400 1.700 1.700-.7zM12 9.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400z" />
+  </svg>
+);
+
+/** One service: its name, the gear for its settings, and the tick that puts it into the library. */
+function ServiceRow({ s, busy }: { s: Service; busy: boolean }) {
+  const on = exists(s.appid);
   return (
-    <>
-      {s.kind !== "video" && (
-        <Row><ToggleField indentLevel={1} label="Use controls (video mode)" description="The gamepad moves between things on the page, as in video services."
-          checked={s.controls} disabled={busy} onChange={change("controls")} /></Row>
-      )}
-      <Row><ToggleField indentLevel={1} label="Stay on this site" description="Blocks links and ads that lead to other sites. Sign-in pages still open."
-        checked={s.stay} disabled={busy} onChange={change("stay")} /></Row>
-      <Row><ButtonItem indentLevel={1} label={s.url.replace(/^https?:\/\/(www\.)?|\/$/g, "")} disabled={busy} onClick={() => removeService(s)}>Remove</ButtonItem></Row>
-    </>
+    <Row>
+      <Field label={s.name} childrenContainerWidth="min">
+        <Focusable flow-children="horizontal" style={{ display: "flex", gap: 10 }}>
+          <DialogButton style={square} onClick={() => showModal(<SiteModal id={s.id} />)}><Gear /></DialogButton>
+          <DialogButton style={{ ...square, fontSize: 22, fontWeight: 700, color: on ? "#59bf40" : undefined }} aria-label="In your library"
+            onClick={() => { if (!busy) void toggleService(s, !on); }}>{on ? "✓" : ""}</DialogButton>
+        </Focusable>
+      </Field>
+    </Row>
   );
 }
 
 function Services({ st, busy }: PageProps) {
   return (
     <>
+      <PanelSection><Row><Field description="The tick puts a service into your Steam library. The gear opens its settings." focusable={false} /></Row></PanelSection>
       {GROUPS.map(({ kind, title, add, hint }) => (
         <PanelSection key={kind} title={title}>
           {st.services.filter((s) => s.kind === kind).map((s) => (
-            <Fragment key={s.id}>
-              <Row><ToggleField label={s.name} description={s.custom ? "In your library" : undefined} checked={exists(s.appid)} disabled={busy} onChange={(v) => toggleService(s, v)} /></Row>
-              {s.custom && <Options s={s} busy={busy} />}
-            </Fragment>
+            <ServiceRow key={s.id} s={s} busy={busy} />
           ))}
           <Row><ButtonItem layout="below" disabled={busy} description={hint} onClick={() => showModal(<AddModal kind={kind} done={(s) => toggleService(s, true)} />)}>{add}</ButtonItem></Row>
         </PanelSection>
@@ -199,11 +204,11 @@ function BrowserPage({ st, busy, working }: PageProps) {
     <>
       <PanelSection title="Browser">
         <Row>
-          <DropdownItem label="Browser" description="Google Chrome needs a one-time setup in Desktop Mode." disabled={busy || working} selectedOption={st.engine}
+          <DropdownItem label="Browser" description="Used by every service that has no other choice in its settings. Google Chrome needs a one-time setup in Desktop Mode." disabled={busy || working} selectedOption={st.engine}
             rgOptions={[{ data: "chromium", label: "Chromium (ungoogled)" }, { data: "chrome", label: "Google Chrome" }]}
             onChange={(o) => run(() => api.setEngine(o.data))} />
         </Row>
-        <Row><ButtonItem layout="below" disabled={busy || working} onClick={prepare}>{st.browser && st.drm ? "Update browser" : "Install browser"}</ButtonItem></Row>
+        <Row><ButtonItem layout="below" disabled={busy || working} onClick={() => prepare(st.engine)}>{st.engines.find((e) => e.id === st.engine)?.ready ? "Update browser" : "Install browser"}</ButtonItem></Row>
       </PanelSection>
       <PanelSection title="Privacy">
         <Row>
@@ -212,7 +217,7 @@ function BrowserPage({ st, busy, working }: PageProps) {
         <Row>
           <ButtonItem layout="below" disabled={busy} description="Deletes cookies and all other browsing data of WatchDecky." onClick={() => showModal(
             <ConfirmModal strTitle="Sign out everywhere?" strOKButtonText="Delete data"
-              strDescription={`You will have to sign in to every service again.${st.engine === "chrome" ? " Chrome also needs its setup in Desktop Mode again." : ""}`}
+              strDescription={`You will have to sign in to every service again.${st.engines.some((e) => e.id === "chrome") ? " Chrome also needs its setup in Desktop Mode again." : ""}`}
               onOK={() => run(async () => { await api.clearData(); say("All browsing data deleted."); })} />)}>Sign out and delete data</ButtonItem>
         </Row>
       </PanelSection>

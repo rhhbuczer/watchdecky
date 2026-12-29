@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1
+
+- Fixed: games loaded forever in Chromium, because ungoogled-chromium keeps WebRTC from connecting directly. This is now allowed for game streaming only.
+- Services is a simple list with a tick (in your library) and a gear (settings of that service).
+- Any service can use Google Chrome while the others stay in Chromium.
+
 ## 1.6.0
 
 - Services has three groups: video streaming, game streaming and regular websites.

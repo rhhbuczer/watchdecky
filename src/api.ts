@@ -3,13 +3,15 @@ import type { Artwork } from "./steam";
 
 /** What a site is for, and so what the gamepad does there. */
 export type Kind = "video" | "game" | "web";
-export type Service = { id: string; name: string; url: string; custom: boolean; kind: Kind; controls: boolean; stay: boolean; appid?: number | null };
+export type Service = { id: string; name: string; url: string; custom: boolean; kind: Kind; controls: boolean; stay: boolean; engine: Engine; appid?: number | null };
 export type Job = { running: boolean; text: string; error: string };
 export type Engine = "chromium" | "chrome";
 export type Confirm = "bottom" | "right";
 export type Style = "retro" | "xbox" | "playstation";
 export type Status = {
-  browser: boolean; drm: boolean; extension: boolean; job: Job; engine: Engine; scale: number; confirm: Confirm; style: Style;
+  /** The browsers in use, the one from the settings and any that single services chose. */
+  engines: { id: Engine; ready: boolean; extension: boolean }[];
+  job: Job; engine: Engine; scale: number; confirm: Confirm; style: Style;
   closeMs: number; aboutSeen: boolean; newsSeen: string; repo: string;
   artKey: "own" | "built-in" | ""; adopt: boolean; blockLinks: boolean;
   updates: boolean; canUpdate: boolean; version: string; script: string; dir: string; services: Service[];
@@ -20,7 +22,7 @@ export type Update = { version: string; url: string; hash: string; notes: string
 export const api = {
   status: callable<[], Status>("status"),
   job: callable<[], Job>("job_status"),
-  prepare: callable<[], void>("prepare"),
+  prepare: callable<[Engine], void>("prepare"),
   setEngine: callable<[Engine], void>("set_engine"),
   setScale: callable<[number], void>("set_scale"),
   setConfirm: callable<[Confirm], void>("set_confirm"),
@@ -35,6 +37,7 @@ export const api = {
   setUpdates: callable<[boolean], void>("set_updates"),
   newsSeen: callable<[], void>("news_seen"),
   addCustom: callable<[string, string, Kind], Service>("add_custom"),
+  setBrowser: callable<[string, Engine], void>("set_browser"),
   setCustom: callable<[string, "controls" | "stay", boolean], void>("set_custom"),
   removeCustom: callable<[string], void>("remove_custom"),
   setAppid: callable<[string, number | null], void>("set_appid"),

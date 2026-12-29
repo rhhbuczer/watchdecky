@@ -6,9 +6,11 @@ set -u
 umask 077
 DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 ID="${1:?service id required}"
+[[ "$ID" == --setup || "$ID" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "Invalid service id" >&2; exit 1; }
 unset LD_PRELOAD LD_LIBRARY_PATH
 
-ENGINE="$(cat -- "$DIR/engine" 2>/dev/null || echo chromium)"
+ENGINE="$(cat -- "$DIR/services/$ID.engine" 2>/dev/null || cat -- "$DIR/engine" 2>/dev/null || echo chromium)"
+[[ "$ID" == --setup ]] && ENGINE=chrome
 SCALE="$(cat -- "$DIR/scale" 2>/dev/null || echo 1.5)"
 [[ "$SCALE" =~ ^[0-9](\.[0-9]+)?$ ]] || SCALE=1.5
 case "$ENGINE" in
@@ -20,15 +22,14 @@ PROFILE="$HOME/.var/app/$APP/watchdecky"
 if [[ "$ID" == --setup ]]; then
   URL="file://$DIR/guide/setup.html"
 else
-  [[ "$ID" =~ ^[a-z0-9-]+$ ]] || { echo "Invalid service id" >&2; exit 1; }
   URL="$(head -n1 -- "$DIR/services/$ID.url")" || exit 1
   [[ "$URL" =~ ^https?:// ]] || { echo "Invalid address: $URL" >&2; exit 1; }
   # Show the controls guide once, then continue to the service.
   # Sites that get the gamepad for themselves do not need it.
   PAGE=start
   if ! grep -qs '"controls": false' -- "$DIR/services/$ID.site.json"; then
-    [[ -e "$DIR/guide-seen" ]] || PAGE=guide
-    touch "$DIR/guide-seen"
+    [[ -e "$DIR/guide-seen-$ENGINE" ]] || PAGE=guide
+    touch "$DIR/guide-seen-$ENGINE"
   fi
   BUTTONS="$(cat -- "$DIR/buttons" 2>/dev/null)"
   [[ "$BUTTONS" =~ ^[a-z0-9=\&]+$ ]] || BUTTONS=
@@ -41,8 +42,8 @@ else
     URL="file://$DIR/guide/$PAGE.html?next=$NEXT&$BUTTONS"
 fi
 
-# One profile means one window: close the previous service, or Steam loses track of the new one.
-RUNNING="--user-data-dir=$PROFILE( |\$)"
+# One window at a time, in either browser: close the previous service, or Steam loses track of the new one.
+RUNNING="--user-data-dir=$HOME/\.var/app/[A-Za-z_.]+/watchdecky( |\$)"
 if pkill -TERM -f -- "$RUNNING"; then
   for _ in {1..30}; do pgrep -f -- "$RUNNING" >/dev/null || break; sleep 0.2; done
 fi
@@ -79,6 +80,8 @@ else
       printf '{"LastBundledVersion":"%s","Path":"%s"}' "$VERSION" "$CDM/$VERSION" > "$CDM/latest-component-updated-widevine-cdm"
   fi
 fi
+# Games are streamed over WebRTC. ungoogled-chromium keeps that from connecting directly, so a game would load forever.
+grep -qs '"kind": "game"' -- "$DIR/services/$ID.site.json" && ARGS+=(--webrtc-ip-handling-policy=default)
 [[ "$ID" == --setup ]] || ARGS+=(--ozone-platform=x11 --kiosk --force-device-scale-factor="$SCALE")
 
 # /run/udev: without it the sandboxed browser cannot see gamepads.

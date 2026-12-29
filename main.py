@@ -134,7 +134,8 @@ class Plugin:
         self.update_cache = (0, None)
         self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True,
                     "block_links": True, "adopt": False,
-                    "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False, "news_seen": ""}
+                    "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False, "news_seen": "",
+                    "browser_for": {}}
         try:
             self.cfg.update(json.loads(SETTINGS.read_text("utf-8")))
         except FileNotFoundError:
@@ -212,13 +213,12 @@ class Plugin:
     def _all(self):
         return [b[:3] for b in BUILTIN] + [(c["id"], c["name"], c["url"]) for c in self.cfg["custom"]]
 
-    @property
-    def _app(self):
-        return ENGINES[self.cfg["engine"]]
+    def _engine(self, sid):
+        """The browser of one service: its own choice, or the one from the settings."""
+        return self.cfg["browser_for"].get(sid, self.cfg["engine"])
 
-    @property
-    def _profile(self):
-        return HOME / ".var/app" / self._app / "watchdecky"
+    def _engines(self):
+        return [e for e in ENGINES if e == self.cfg["engine"] or e in self.cfg["browser_for"].values()]
 
     @property
     def _src(self):
@@ -235,6 +235,8 @@ class Plugin:
         for name in ("launch.sh", "helper.py"):
             shutil.copyfile(src / name, DIR / name)
             os.chmod(DIR / name, 0o700)
+        if (DIR / "guide-seen").exists():  # up to version 1.6.0 there was one for both browsers
+            (DIR / "guide-seen").rename(DIR / f"guide-seen-{self.cfg['engine']}")
         self._sites()
         self._engine_files()
 
@@ -252,7 +254,7 @@ class Plugin:
         for path in (EXT / "site.json", DIR / "site.json"):
             write(path, "{}\n")
         for c in self.cfg["custom"]:
-            write(SITES / f"{c['id']}.site.json", json.dumps({"blockLinks": c["stay"], "controls": c["controls"]}) + "\n")
+            write(SITES / f"{c['id']}.site.json", json.dumps({"blockLinks": c["stay"], "controls": c["controls"], "kind": c["kind"]}) + "\n")
             special = SITES / f"{c['id']}.manifest.json"
             if c["controls"] and c["stay"]:
                 special.unlink(missing_ok=True)
@@ -267,23 +269,28 @@ class Plugin:
 
     def _engine_files(self):
         write(DIR / "engine", self.cfg["engine"] + "\n")
+        for sid, _, _ in self._all():
+            if sid in self.cfg["browser_for"]:
+                write(SITES / f"{sid}.engine", self.cfg["browser_for"][sid] + "\n")
+            else:
+                (SITES / f"{sid}.engine").unlink(missing_ok=True)
         config = json.dumps({"blockLinks": self.cfg["block_links"], "epoch": self.cfg["epoch"], "closeMs": self.cfg["close_ms"],
                              "confirm": self.cfg["confirm"], "style": self.cfg["style"], "rev": self.cfg["rev"]})
         write(EXT / "config.json", config)  # for the service worker
         write(EXT / "config.js", f"globalThis.watchDeckyConfig = {config};\n")  # for the pages
         write(DIR / "buttons", f"confirm={self.cfg['confirm']}&style={self.cfg['style']}&hold={self.cfg['close_ms']}\n")  # for the guide
-        if self.cfg["engine"] == "chrome":
+        if "chrome" in self._engines():
             write(SETUP, "[Desktop Entry]\nType=Application\nName=WatchDecky Setup\n"
-                         f'Exec="{DIR}/launch.sh" --setup\nIcon={self._app}\nTerminal=false\nCategories=AudioVideo;\n', 0o644)
+                         f'Exec="{DIR}/launch.sh" --setup\nIcon={ENGINES['chrome']}\nTerminal=false\nCategories=AudioVideo;\n', 0o644)
         else:
             SETUP.unlink(missing_ok=True)
 
-    def _extension_ok(self):
-        if self.cfg["engine"] == "chromium":
+    def _extension_ok(self, engine):
+        if engine == "chromium":
             return True  # loaded by launch.sh at every start
         for name in ("Preferences", "Secure Preferences"):
             try:
-                data = json.loads((self._profile / "Default" / name).read_text("utf-8"))
+                data = json.loads((HOME / ".var/app" / ENGINES[engine] / "watchdecky/Default" / name).read_text("utf-8"))
             except (OSError, ValueError):
                 continue
             for ext in data.get("extensions", {}).get("settings", {}).values():
@@ -325,23 +332,24 @@ class Plugin:
             raise RuntimeError(res["error"])
         return res
 
-    async def _browser_ok(self):
-        return (await self._run("flatpak", "info", f"--arch={os.uname().machine}", self._app))[0] == 0
+    async def _browser_ok(self, engine):
+        return (await self._run("flatpak", "info", f"--arch={os.uname().machine}", ENGINES[engine]))[0] == 0
+
+    async def _engine_status(self, engine):
+        browser = False
+        if not self.job["running"]:
+            try:
+                browser = await self._browser_ok(engine)
+            except Exception:
+                decky.logger.exception("flatpak info")
+        return {"id": engine, "ready": browser and (engine == "chrome" or bool(self._widevine())), "extension": self._extension_ok(engine)}
 
     # ---------- called by the panel ----------
 
     async def status(self):
         self._take_choice()
-        browser = False
-        if not self.job["running"]:
-            try:
-                browser = await self._browser_ok()
-            except Exception:
-                decky.logger.exception("flatpak info")
         return {
-            "browser": browser,
-            "drm": self.cfg["engine"] == "chrome" or bool(self._widevine()),
-            "extension": self._extension_ok(),
+            "engines": [await self._engine_status(e) for e in self._engines()],
             "job": self.job,
             "engine": self.cfg["engine"],
             "scale": self.cfg["scale"],
@@ -361,7 +369,7 @@ class Plugin:
             "dir": str(DIR),
             "services": [
                 {"kind": "video", "controls": True, "stay": self.cfg["block_links"], **c,
-                 "custom": custom, "appid": self.cfg["appids"].get(c["id"])}
+                 "custom": custom, "engine": self._engine(c["id"]), "appid": self.cfg["appids"].get(c["id"])}
                 for custom, c in [(False, dict(zip(("id", "name", "url"), b))) for b in BUILTIN] + [(True, c) for c in self.cfg["custom"]]
             ],
         }
@@ -375,7 +383,16 @@ class Plugin:
         self.cfg["engine"] = engine
         self._save()
         self._engine_files()
-        await self.replay_guide()  # each browser learns the buttons on its own
+
+    async def set_browser(self, sid, engine):
+        """Gives one service a browser of its own choice."""
+        if engine not in ENGINES or all(s[0] != sid for s in self._all()):
+            raise ValueError("Unknown browser")
+        self.cfg["browser_for"].pop(sid, None)
+        if engine != self.cfg["engine"]:
+            self.cfg["browser_for"][sid] = engine
+        self._save()
+        self._engine_files()
 
     async def set_scale(self, scale):
         self.cfg["scale"] = min(3.0, max(1.0, round(float(scale), 2)))
@@ -441,20 +458,24 @@ class Plugin:
         self.cfg["updates"] = bool(on)
         self._save()
 
-    async def prepare(self):
-        """Installs or updates the browser and, for Chromium, the Widevine module."""
+    async def prepare(self, engine=None):
+        """Installs or updates a browser and, for Chromium, the Widevine module."""
+        engine = engine or self.cfg["engine"]
+        if engine not in ENGINES:
+            raise ValueError("Unknown browser")
         if self.job["running"]:
             return
         self.job = {"running": True, "text": "Starting…", "error": ""}
-        self.task = asyncio.create_task(self._prepare())
+        self.task = asyncio.create_task(self._prepare(engine))
 
-    async def _prepare(self):
+    async def _prepare(self, engine):
+        app = ENGINES[engine]
         arch = f"--arch={os.uname().machine}"
         try:
-            if await self._browser_ok():
+            if await self._browser_ok(engine):
                 self.job["text"] = "Updating the browser…"
                 # A system-wide install may need a password here; its own updater then takes care of it.
-                code, _, err = await self._run("flatpak", "update", "--user", "--noninteractive", "-y", arch, self._app, timeout=3600)
+                code, _, err = await self._run("flatpak", "update", "--user", "--noninteractive", "-y", arch, app, timeout=3600)
                 if code:
                     decky.logger.warning("flatpak update: %s", err[-300:])
             else:
@@ -462,12 +483,12 @@ class Plugin:
                 await self._run("flatpak", "remote-add", "--user", "--if-not-exists", "flathub",
                                 "https://dl.flathub.org/repo/flathub.flatpakrepo")
                 code, out, err = await self._run("flatpak", "install", "--user", "--noninteractive", "-y", arch,
-                                                 "flathub", self._app, timeout=3600)
+                                                 "flathub", app, timeout=3600)
                 if code:
                     raise RuntimeError("Browser install failed: " + (err or out)[-300:])
-                self.cfg["installed"] = sorted({*self.cfg["installed"], self.cfg["engine"]})
+                self.cfg["installed"] = sorted({*self.cfg["installed"], engine})
                 self._save()
-            if self.cfg["engine"] == "chromium":
+            if engine == "chromium":
                 self.job["text"] = "Downloading Widevine from Google…"
                 await self._helper("widevine", {"dest": str(DIR / "widevine")}, timeout=1800)
             self.job["text"] = "Done"
@@ -508,9 +529,11 @@ class Plugin:
         if any(c["id"] == sid for c in self.cfg["custom"]):
             self.cfg["custom"] = [c for c in self.cfg["custom"] if c["id"] != sid]
             self.cfg["appids"].pop(sid, None)
+            self.cfg["browser_for"].pop(sid, None)
             self._save()
             self._sites()
-            for end in ("url", "site.json", "manifest.json"):
+            self._engine_files()
+            for end in ("url", "engine", "site.json", "manifest.json"):
                 (SITES / f"{sid}.{end}").unlink(missing_ok=True)
             shutil.rmtree(DIR / "art" / sid, ignore_errors=True)
 
@@ -522,7 +545,8 @@ class Plugin:
         self._save()
 
     async def replay_guide(self):
-        (DIR / "guide-seen").unlink(missing_ok=True)
+        for engine in ENGINES:  # each browser learns the buttons on its own
+            (DIR / f"guide-seen-{engine}").unlink(missing_ok=True)
 
     async def clear_data(self):
         """Signs out everywhere: deletes the dedicated browser profiles of both engines."""

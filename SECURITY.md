@@ -9,6 +9,7 @@
 - The one exception is a site of your own with *Stay on this site* turned off. While it is open, a small script (`close.js`) runs on every page, because closing has to work wherever the site leads. It watches Select and Start and reads nothing from the page. For regular websites `touch.js` adds finger scrolling. `launch.sh` gives the extension this access when such a site is opened, and takes it back when you open any other service.
 - It watches the addresses your tabs open to block ads that lead to other sites. The addresses are checked on the device and not stored or sent.
 - Uses a browser profile of its own, readable only by your user, with password saving turned off. The browser runs in the Flatpak sandbox, without access to your desktop and download folders.
+- Game streaming needs direct WebRTC connections, which ungoogled-chromium turns off by default for privacy. The plugin allows them while a game service is open, so that service, and any page you reach from it, can see the IP addresses of your connection.
 - Custom services need `https://`, except on your home network.
 - Contacts Flathub and Google (browser and Widevine), SteamGridDB (for covers), your services (for their icons) and GitHub (update check, can be turned off). There is no telemetry.
 - Updates are only offered with a SHA-256 hash from GitHub, and Decky checks it and asks you before installing.
