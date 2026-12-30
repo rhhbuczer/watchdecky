@@ -104,7 +104,7 @@ const svg = $('scr');
 // Everything goes by place. What is printed on a button only matters for what we show.
 const STYLES = {
   retro: { name: 'Retro handheld', s: 'B', e: 'A', w: 'Y', n: 'X', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2' },
-  xbox: { name: 'Xbox', s: 'A', e: 'B', w: 'X', n: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT' },
+  xbox: { name: 'Xbox / Steam Deck', s: 'A', e: 'B', w: 'X', n: 'Y', lb: 'LB', rb: 'RB', lt: 'LT', rt: 'RT' },
   playstation: { name: 'PlayStation', s: '✕', e: '○', w: '□', n: '△', lb: 'L1', rb: 'R1', lt: 'L2', rt: 'R2' },
 };
 const SPOT = { s: [1019, 236], e: [1065, 190], w: [973, 190], n: [1019, 144] };
@@ -172,7 +172,8 @@ const ABOUT = {
 const EXPLORE = Object.keys(ABOUT);
 
 const OPTIONS = { confirm: ['bottom', 'right'], style: ['retro', 'xbox', 'playstation'] };
-const optX = (row, i) => (row === 'confirm' ? 34 + i * 276 : 34 + i * 184), optW = { confirm: 264, style: 172 };
+const WIDTHS = { confirm: [264, 264], style: [160, 210, 146] };
+const optX = (row, i) => WIDTHS[row].slice(0, i).reduce((x, w) => x + w + 12, 34);
 
 const LESSONS = [
   { title: 'Press the highlighted button', hint: 'Go by its <b>position</b>. What is printed on it does not matter here.',
@@ -184,9 +185,9 @@ const LESSONS = [
     tasks: () => [], init: () => ({ row: 'confirm' }), hot: () => 'dpad ' + placeOf('ok'),
     screen: () => BACK + ['confirm', 'style'].map((row, r) => {
       const y = r ? 214 : 66;
-      return '<g>' + text(34, y - 14, row === 'confirm' ? 'Which button confirms?' : 'What is printed on your buttons?') +
+      return '<g>' + text(34, y - 14, row === 'confirm' ? 'Which button confirms?' : 'Choose the layout you have on your buttons') +
         OPTIONS[row].map((o, i) => {
-          const on = choice[row] === o, x = optX(row, i), w = optW[row];
+          const on = choice[row] === o, x = optX(row, i), w = WIDTHS[row][i];
           const mark = row === 'confirm'
             ? `<g transform="translate(${x + 18} ${y + 14}) scale(2.6)">${Object.entries(DOTS).map(([p, [cx, cy]]) => `<circle cx="${cx}" cy="${cy}" r="${p === (o === 'bottom' ? 's' : 'e') ? 3 : 2}" fill="${p === (o === 'bottom' ? 's' : 'e') ? '#ff9d00' : '#7d8da0'}"/>`).join('')}</g>${text(x + 80, y + 42, o === 'bottom' ? 'Bottom' : 'Right', on ? 'on' : '')}`
             : text(x + w / 2, y + 32, STYLES[o].name, on ? 'c on' : 'c') + text(x + w / 2, y + 60, ['s', 'e', 'w', 'n'].map((p) => STYLES[o][p]).join('  '), on ? 'c on' : 'c d');

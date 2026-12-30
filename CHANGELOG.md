@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.4
+
+- The Xbox layout is now called *Xbox / Steam Deck*, because the letters sit in the same places. On a Steam Deck, LB, RB, LT and RT are L1, R1, L2 and R2.
+
 ## 1.8.3
 
 - Controls: clearer name for the button layout setting.

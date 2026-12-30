@@ -21,7 +21,7 @@ You need [Decky Loader](https://decky.xyz). Armada OS comes with it.
 
 You only do this once: later versions are offered inside WatchDecky. If you prefer, install `WatchDecky.zip` from Decky's developer settings instead.
 
-The first service you open starts with a short, hands-on practice of the controls. It learns where your buttons sit, lets you choose which one confirms, and shows the symbols of a **retro handheld**, **Xbox** or **PlayStation** gamepad. You can change all of that later under **Settings → Controls**.
+The first service you open starts with a short, hands-on practice of the controls. It learns where your buttons sit, lets you choose which one confirms, and shows the symbols of a **retro handheld**, **Xbox / Steam Deck** or **PlayStation** gamepad. You can change all of that later under **Settings → Controls**.
 
 ## Uninstall
 

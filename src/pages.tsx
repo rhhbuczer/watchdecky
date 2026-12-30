@@ -20,7 +20,7 @@ const withDots = (place: Place, label: string): ReactNode => <span style={{ whit
 
 const STYLES: Record<Style, { name: string; L: string; R: string; ZL: string; ZR: string } & Record<Place, string>> = {
   retro: { name: "Retro handheld", s: "B", e: "A", w: "Y", n: "X", L: "L1", R: "R1", ZL: "L2", ZR: "R2" },
-  xbox: { name: "Xbox", s: "A", e: "B", w: "X", n: "Y", L: "LB", R: "RB", ZL: "LT", ZR: "RT" },
+  xbox: { name: "Xbox / Steam Deck", s: "A", e: "B", w: "X", n: "Y", L: "LB", R: "RB", ZL: "LT", ZR: "RT" },
   playstation: { name: "PlayStation", s: "✕", e: "○", w: "□", n: "△", L: "L1", R: "R1", ZL: "L2", ZR: "R2" },
 };
 /** The buttons as they are on this person's gamepad. */
