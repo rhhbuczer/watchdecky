@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1
+
+- With *Show button actions on screen*, a circle marks where you touch the screen and follows your finger.
+- Holding Start to close now shows the button as well.
+- Clearer descriptions of the confirm button and the button symbols under Controls.
+
 ## 1.8.0
 
 - New option **Settings → Controls → Show button actions on screen**: every press shows the button and what it did, for example "R2 +1 min". Off by default.

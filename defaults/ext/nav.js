@@ -555,7 +555,7 @@
   let config = globalThis.watchDeckyConfig || {}, confirm = 'bottom', style = 'xbox';
   // Four dots with the right one filled: findable without reading any symbol.
   const DOTS = { n: [8, 3], w: [3, 8], e: [13, 8], s: [8, 13] };
-  const NAMES = { up: '↑', down: '↓', left: '←', right: '→', start: 'Start', home: 'Select', r3: 'R3', stick: 'Right stick' };
+  const NAMES = { up: '↑', down: '↓', left: '←', right: '→', start: 'Start', home: 'Select', r3: 'R3', both: 'Select + Start', stick: 'Right stick' };
   function buttonFor(action) { // safe markup for a button, by what it does
     const place = Object.keys(ACTIONS[confirm]).find((p) => ACTIONS[confirm][p] === action);
     if (!place) return STYLES[style][action] || NAMES[action] || '';
@@ -585,7 +585,7 @@
   function refreshConfig() {
     if (performance.now() - configAt < 2000) return;
     configAt = performance.now();
-    chrome.runtime.sendMessage('config').then((c) => { if (c?.epoch) { config = c; return loadButtons(); } }).catch(() => {});
+    chrome.runtime.sendMessage('config').then((c) => { if (c?.epoch) { globalThis.watchDeckyConfig = config = c; return loadButtons(); } }).catch(() => {});
   }
   addEventListener('focus', refreshConfig);
 
@@ -598,7 +598,7 @@
   let gameOn = false;
   const playing = () => !TV && watching() && !controls() && !keyboard.active && !mouse && media()?.paused === false && !find(SKIP_AD);
   function progress(part) { // how long Start still has to be held
-    say('Hold to close');
+    say('Hold to close', config.showButtons ? 'start' : '');
     const bar = document.createElement('div');
     bar.style.cssText = `height:6px;margin-top:10px;border-radius:3px;background:linear-gradient(90deg,#ffb02e ${part * 100}%,#fff4 0)`;
     toast.append(bar);
@@ -624,7 +624,7 @@
     if (GAME) { // close.js does the closing here, because Start alone is the game's
       start = false;
       if (gameOn !== gaming(now)) {
-        gameOn = !gameOn;
+        gameOn = globalThis.watchDeckyQuiet = !gameOn; // no touch marks in a game
         keyboard.close(true); setPointer(false); ring.style.display = 'none';
         if (badge.isConnected) badge.hidePopover();
         if (gameOn) say('The gamepad is with the game. Hold Select + Start to close', '', '', 4000);
@@ -663,7 +663,7 @@
     if (start && !startAt) startAt = now;
     if (start && !quitting) {
       const part = on.has('home') ? 1 : (now - startAt) / (config.closeMs || 1500);
-      if (part >= 1) { quitting = true; say('Closing…'); chrome.runtime.sendMessage('quit'); } else if (now - startAt > 250) progress(part);
+      if (part >= 1) { quitting = true; say('Closing…', config.showButtons ? (on.has('home') ? 'both' : 'start') : ''); chrome.runtime.sendMessage('quit'); } else if (now - startAt > 250) progress(part);
     }
     if (!start && startAt) {
       if (!quitting) { if (now - startAt > 250) toast.style.display = 'none'; fire('start'); }

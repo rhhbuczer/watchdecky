@@ -47,7 +47,7 @@ Buttons go by their place, so this works the same on every gamepad.
 
 The search keyboard opens by itself: confirm types, left deletes, top adds a space, R2 searches. The site's suggestions appear as a row above the keys: L1 and R1 step through them, confirm picks one. Back, R3 or a tap outside closes it. In other text fields, such as sign-in, use the Steam keyboard: Steam + the left button (X on Xbox, Y on a retro handheld, □ on PlayStation).
 
-To see what each button does, turn on **Settings → Controls → Show button actions on screen**. Every press then shows the button and its action, for example "R2 +1 min" or "Nothing here". That also helps to check your gamepad, or to record a video. It stays quiet while you type and in games.
+To see what each button does, turn on **Settings → Controls → Show button actions on screen**. Every press then shows the button and its action, for example "R2 +1 min" or "Nothing here". A circle marks where you touch the screen and follows your finger. That also helps to check your gamepad, or to record a video. It stays quiet while you type and in games.
 
 Touch works as well: tap to open, swipe to scroll.
 

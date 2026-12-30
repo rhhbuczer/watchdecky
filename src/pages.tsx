@@ -111,12 +111,20 @@ function Controls({ st, busy }: PageProps) {
     <>
       <PanelSection title="Buttons">
         <Row>
-          <DropdownItem label="Confirm button" description="The other one of the two goes back." disabled={busy} selectedOption={st.confirm}
-            rgOptions={[{ data: "bottom", label: withDots("s", "Bottom") }, { data: "right", label: withDots("e", "Right") }]}
+          <Field focusable label={<><Dots place="s" />How to read the dots</>}
+            description="They are the four round buttons on the right side of your gamepad. The orange one is the button that is meant: here, the bottom one." />
+        </Row>
+        <Row>
+          <DropdownItem label="Which button confirms?" disabled={busy} selectedOption={st.confirm}
+            description={<>Confirm opens things and pauses films. Now {mapped.ok} confirms and {mapped.back} goes back.</>}
+            rgOptions={(["s", "e"] as const).map((place) => ({
+              data: place === "s" ? "bottom" : "right",
+              label: withDots(place, `${mapped.symbols[place]} (${place === "s" ? "bottom" : "right"})`),
+            }))}
             onChange={(o) => run(() => api.setConfirm(o.data))} />
         </Row>
         <Row>
-          <DropdownItem label="Symbols on your buttons" description="What WatchDecky shows on the screen." disabled={busy} selectedOption={st.style}
+          <DropdownItem label="What is printed on your buttons?" description="Only changes the letters and symbols WatchDecky shows, not what the buttons do." disabled={busy} selectedOption={st.style}
             rgOptions={(Object.keys(STYLES) as Style[]).map((data) => ({ data, label: STYLES[data].name }))}
             onChange={(o) => run(() => api.setStyle(o.data))} />
         </Row>
@@ -138,7 +146,7 @@ function Controls({ st, busy }: PageProps) {
       </PanelSection>
       <PanelSection title="On the screen">
         <Row>
-          <ToggleField label="Show button actions on screen" description="Every press shows the button and what it did. Handy for checking your gamepad and for videos. Not shown while you type or play a game."
+          <ToggleField label="Show button actions on screen" description="Every press shows the button and what it did, and a circle follows your finger on the touchscreen. Handy for checking your gamepad and for videos. Not shown while you type or play a game."
             checked={st.showButtons} disabled={busy} onChange={(on) => run(() => api.setShowButtons(on))} />
         </Row>
       </PanelSection>

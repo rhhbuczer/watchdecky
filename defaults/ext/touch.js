@@ -68,3 +68,37 @@ if (window === top && globalThis.watchDeckySite?.blockLinks === false) {
     setTimeout(() => { link.target = target; });
   }, true);
 }
+
+// With "Show button actions on screen", a circle marks where the screen is touched and follows the finger.
+// Never on the search keyboard, so a recording does not give away what is typed.
+{
+  const marks = new Map();
+  const place = (mark, e) => { mark.style.left = `${e.clientX}px`; mark.style.top = `${e.clientY}px`; };
+  const lift = (e) => {
+    const mark = marks.get(e.pointerId);
+    if (!mark) return;
+    marks.delete(e.pointerId);
+    mark.style.opacity = 0;
+    mark.style.scale = 1.6;
+    setTimeout(() => mark.remove(), 350);
+  };
+  addEventListener('pointerdown', (e) => {
+    if (!globalThis.watchDeckyConfig?.showButtons || globalThis.watchDeckyQuiet || !e.isTrusted || e.button !== 0) return;
+    if (e.composedPath().some((n) => n.id === 'watchdecky-keyboard')) return;
+    lift(e);
+    const mark = document.createElement('div');
+    mark.className = 'watchdecky-touch';
+    mark.popover = 'manual'; // above fullscreen players
+    mark.style.cssText = 'position:fixed;inset:auto;width:56px;height:56px;margin:-28px 0 0 -28px;padding:0;border:3px solid #fffc;border-radius:50%;' +
+      'box-sizing:border-box;pointer-events:none;background:radial-gradient(#ffb02ecc,#ffb02e55);box-shadow:0 0 18px 4px #ffb02e99;transition:opacity .35s,scale .35s;';
+    place(mark, e);
+    document.documentElement.append(mark);
+    mark.showPopover();
+    marks.set(e.pointerId, mark);
+  }, true);
+  addEventListener('pointermove', (e) => {
+    const mark = marks.get(e.pointerId);
+    if (mark) e.buttons & 1 ? place(mark, e) : lift(e);
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, lift, true);
+}

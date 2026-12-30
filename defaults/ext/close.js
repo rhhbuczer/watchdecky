@@ -30,7 +30,7 @@
     else if (!quitting) {
       since ||= now;
       const part = (now - since) / hold;
-      if (part >= 1) { quitting = true; say('Closing…', 1, 5000); chrome.runtime.sendMessage('quit'); } else say('Hold to close', part);
+      if (part >= 1) { quitting = true; say('Closing…', 1, 5000); chrome.runtime.sendMessage('quit'); } else say(globalThis.watchDeckyConfig?.showButtons ? 'Select + Start (hold)  Close' : 'Hold to close', part);
     }
     if (hideAt && now > hideAt) { hideAt = 0; if (toast.isConnected) toast.hidePopover(); }
   }, 50);
