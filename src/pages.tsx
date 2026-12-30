@@ -115,18 +115,15 @@ function Controls({ st, busy }: PageProps) {
             description="They are the four round buttons on the right side of your gamepad. The orange one is the button that is meant: here, the bottom one." />
         </Row>
         <Row>
-          <DropdownItem label="Which button confirms?" disabled={busy} selectedOption={st.confirm}
-            description={<>Confirm opens things and pauses films. Now {mapped.ok} confirms and {mapped.back} goes back.</>}
-            rgOptions={(["s", "e"] as const).map((place) => ({
-              data: place === "s" ? "bottom" : "right",
-              label: withDots(place, `${mapped.symbols[place]} (${place === "s" ? "bottom" : "right"})`),
-            }))}
-            onChange={(o) => run(() => api.setConfirm(o.data))} />
-        </Row>
-        <Row>
-          <DropdownItem label="What is printed on your buttons?" description="Only changes the letters and symbols WatchDecky shows, not what the buttons do." disabled={busy} selectedOption={st.style}
+          <DropdownItem label="What is printed on your buttons?" description="Choose the layout you have on your buttons. This changes the letters and symbols WatchDecky shows, not what the buttons do." disabled={busy} selectedOption={st.style}
             rgOptions={(Object.keys(STYLES) as Style[]).map((data) => ({ data, label: STYLES[data].name }))}
             onChange={(o) => run(() => api.setStyle(o.data))} />
+        </Row>
+        <Row>
+          <DropdownItem label="Which button confirms?" disabled={busy} selectedOption={st.confirm}
+            description={<>Confirm opens things and pauses films. Now {mapped.ok} confirms and {mapped.back} goes back.</>}
+            rgOptions={[{ data: "bottom", label: withDots("s", "Bottom") }, { data: "right", label: withDots("e", "Right") }]}
+            onChange={(o) => run(() => api.setConfirm(o.data))} />
         </Row>
         <Row>
           <Field focusable label={`You are using: ${mapped.symbols.name}`} childrenLayout="below" childrenContainerWidth="max">

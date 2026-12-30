@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.2
+
+- Controls: the layout printed on your buttons comes first, then which button confirms.
+- Fixed: the confirm list could show the letters of the previous layout. It names the places now, bottom and right.
+
 ## 1.8.1
 
 - With *Show button actions on screen*, a circle marks where you touch the screen and follows your finger.
