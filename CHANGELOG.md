@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.0
+
+- New option **Settings → Controls → Show button actions on screen**: every press shows the button and what it did, for example "R2 +1 min". Off by default.
+- The README says what to expect from the experimental tablet and TV pages.
+
 ## 1.7.0
 
 - Fixed: *Page zoom* under Appearance had no effect.

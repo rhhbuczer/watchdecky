@@ -14,7 +14,7 @@ export type Status = {
   /** Whether the browser is installed, and whether it has the extension. */
   ready: boolean; extension: boolean;
   job: Job; engine: Engine; scale: number; confirm: Confirm; style: Style;
-  closeMs: number; aboutSeen: boolean; newsSeen: string; repo: string;
+  closeMs: number; showButtons: boolean; aboutSeen: boolean; newsSeen: string; repo: string;
   artKey: "own" | "built-in" | ""; adopt: boolean;
   updates: boolean; canUpdate: boolean; version: string; script: string; dir: string; services: Service[];
 };
@@ -32,6 +32,7 @@ export const api = {
   browsers: callable<[], Browser[]>("browsers"),
   removeAll: callable<[Engine[]], Engine[]>("remove_all"),
   setCloseMs: callable<[number], void>("set_close_ms"),
+  setShowButtons: callable<[boolean], void>("set_show_buttons"),
   resetButtons: callable<[], void>("reset_buttons"),
   aboutSeen: callable<[], void>("about_seen"),
   adopted: callable<[], void>("adopted"),

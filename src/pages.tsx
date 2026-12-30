@@ -136,6 +136,12 @@ function Controls({ st, busy }: PageProps) {
             onChange={(o) => run(() => api.setCloseMs(o.data))} />
         </Row>
       </PanelSection>
+      <PanelSection title="On the screen">
+        <Row>
+          <ToggleField label="Show button actions on screen" description="Every press shows the button and what it did. Handy for checking your gamepad and for videos. Not shown while you type or play a game."
+            checked={st.showButtons} disabled={busy} onChange={(on) => run(() => api.setShowButtons(on))} />
+        </Row>
+      </PanelSection>
       <PanelSection title="Practice">
         {practice && (
           <Row>

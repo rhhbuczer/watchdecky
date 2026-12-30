@@ -142,7 +142,7 @@ class Plugin:
         self.update_cache = (0, None)
         self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True, "adopt": False,
                     "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False, "news_seen": "",
-                    "alias": {}}
+                    "alias": {}, "show_buttons": False}
         try:
             self.cfg.update(json.loads(SETTINGS.read_text("utf-8")))
         except FileNotFoundError:
@@ -306,7 +306,7 @@ class Plugin:
         write(DIR / "engine", self.cfg["engine"] + "\n")
         write(DIR / "scale", f"{self.cfg['scale']}\n")
         config = json.dumps({"epoch": self.cfg["epoch"], "closeMs": self.cfg["close_ms"],
-                             "confirm": self.cfg["confirm"], "style": self.cfg["style"], "rev": self.cfg["rev"]})
+                             "confirm": self.cfg["confirm"], "style": self.cfg["style"], "rev": self.cfg["rev"], "showButtons": self.cfg["show_buttons"]})
         write(EXT / "config.json", config)  # for the service worker
         write(EXT / "config.js", f"globalThis.watchDeckyConfig = {config};\n")  # for the pages
         write(DIR / "buttons", f"confirm={self.cfg['confirm']}&style={self.cfg['style']}&hold={self.cfg['close_ms']}\n")  # for the guide
@@ -393,6 +393,7 @@ class Plugin:
             "confirm": self.cfg["confirm"],
             "style": self.cfg["style"],
             "closeMs": self.cfg["close_ms"],
+            "showButtons": self.cfg["show_buttons"],
             "aboutSeen": self.cfg["about_seen"],
             "newsSeen": self.cfg["news_seen"],
             "repo": self._repo() or REPO,
@@ -454,6 +455,11 @@ class Plugin:
 
     async def set_close_ms(self, ms):
         self.cfg["close_ms"] = min(5000, max(300, int(ms)))
+        self._save()
+        self._engine_files()
+
+    async def set_show_buttons(self, on):
+        self.cfg["show_buttons"] = bool(on)
         self._save()
         self._engine_files()
 

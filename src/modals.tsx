@@ -126,7 +126,7 @@ export function SiteModal({ id, closeModal }: { id: string; closeModal?: () => v
       <DropdownItem label="Zoom" disabled={busy} selectedOption={s.zoom ?? 0}
         rgOptions={[{ data: 0, label: `Same as others (${st.scale})` }, ...[1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3].map((z) => ({ data: z, label: `${z}` }))]}
         onChange={(o) => run(() => api.setOption(id, "zoom", o.data || null))} />
-      <DropdownItem label="Page version" description="Asks the site for another version of its page. If something breaks, go back to Computer." disabled={busy}
+      <DropdownItem label="Page version" description="Experimental. Not every site allows it or looks better. TV pages only know the d-pad, confirm, back and Start. If something breaks, go back to Computer." disabled={busy}
         selectedOption={s.view} rgOptions={VIEWS} onChange={(o) => run(() => api.setOption(id, "view", o.data))} />
       {s.custom && (
         <ButtonItem label="Remove this site" description={s.url} disabled={busy} onClick={() => showModal(

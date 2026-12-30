@@ -101,6 +101,44 @@
     clearTimeout(toastT); toastT = setTimeout(() => (toast.style.display = 'none'), ms);
   };
 
+  // ---------- button actions on the screen (off by default) ----------
+  // Each action reports what it really did, so the label always fits the moment. Nothing is shown while typing or in a game.
+  const badge = document.createElement('div');
+  badge.id = 'watchdecky-badge';
+  badge.popover = 'manual'; // stays visible above fullscreen players
+  badge.style.cssText = 'position:fixed;inset:auto auto 7% 50%;transform:translateX(-50%);margin:0;border:0;pointer-events:none;' +
+    'background:#000d;color:#fff;font:600 24px sans-serif;padding:10px 22px;border-radius:12px;white-space:nowrap;';
+  const LAST = 'watchdecky-did';
+  let badgeT;
+  function raise() {
+    if (!badge.isConnected) document.documentElement.append(badge);
+    if (badge.matches(':popover-open')) badge.hidePopover();
+    badge.showPopover();
+  }
+  /** Shows what a button did. Returns false if the option is off. */
+  function did(action, text, hold = false) {
+    if (!config.showButtons) return false;
+    badge.innerHTML = `${buttonFor(action)}${hold ? ' <small>(hold)</small>' : ''} &nbsp;<span style="color:#ffb02e"></span>`;
+    badge.lastChild.textContent = text;
+    raise();
+    clearTimeout(badgeT);
+    badgeT = setTimeout(() => badge.hidePopover(), 1600);
+    return true;
+  }
+  const leaving = (action, text) => { // the page is about to change: show it on the next one as well
+    if (did(action, text)) try { sessionStorage.setItem(LAST, JSON.stringify([action, text, Date.now()])); } catch {}
+  };
+  addEventListener('fullscreenchange', () => badge.matches(':popover-open') && raise());
+  function resume() {
+    try {
+      const [action, text, at] = JSON.parse(sessionStorage.getItem(LAST)) || [];
+      sessionStorage.removeItem(LAST);
+      if (Date.now() - at < 6000) did(action, text);
+    } catch {}
+  }
+
+  addEventListener('pageshow', (e) => e.persisted && resume()); // "back" may bring a page back as it was
+
   // ---------- helpers ----------
   function shown(el) {
     const r = el.getBoundingClientRect();
@@ -260,9 +298,10 @@
   }
 
   function press() {
-    if (!alive()) return focus(first());
-    if (keyboard.isSearch(cur)) return openKeyboard(cur);
-    if (textField(cur)) { cur.focus(); cur.click(); return say('Keyboard: Steam +', '', 'x'); }
+    if (!alive()) { did('a', 'Select'); return focus(first()); }
+    if (keyboard.isSearch(cur)) { did('a', 'Search'); return openKeyboard(cur); }
+    if (textField(cur)) { did('a', 'Type'); cur.focus(); cur.click(); return say('Keyboard: Steam +', '', 'x'); }
+    watching() ? did('a', 'Choose') : leaving('a', cur.closest('a[href]') ? 'Open' : 'Choose');
     cur.click();
   }
 
@@ -277,14 +316,25 @@
   }
   const controls = () => watching() && Date.now() < controlsUntil;
 
-  function seek(sec) { send('seek', sec); wake(); say((sec > 0 ? '+' : '−') + (Math.abs(sec) >= 60 ? Math.abs(sec) / 60 + ' min' : Math.abs(sec) + ' s')); }
+  function seek(sec, a) {
+    send('seek', sec); wake();
+    const text = (sec > 0 ? '+' : '−') + (Math.abs(sec) >= 60 ? Math.abs(sec) / 60 + ' min' : Math.abs(sec) + ' s');
+    if (!did(a, text)) say(text);
+  }
+  function toggle(a) {
+    const v = media();
+    if (!v && !frame()) return did(a, 'Nothing here');
+    did(a, v ? (v.paused ? 'Play' : 'Pause') : 'Play or pause'); // a player in a frame does not tell
+    send('toggle');
+  }
 
   function fullscreen() {
     const v = media(), f = frame();
     const b = document.querySelector('.ytp-fullscreen-button') || button(/full ?screen|pełny ekran|pełnoekran|cały ekran|vollbild|plein écran|pantalla completa|tela cheia|schermo intero/i);
-    if (v && b) return b.click();
+    if (v && b) { did('x', 'Fullscreen'); return b.click(); }
     const el = v && area(v) > (f ? area(f) : 0) ? v.parentElement || v : f;
-    if (!el) return say('No video found here');
+    if (!el) return did('x', 'No video found here') || say('No video found here');
+    did('x', 'Fullscreen');
     el.requestFullscreen().catch(() => say('Tap the screen and try again'));
   }
 
@@ -328,12 +378,13 @@
     if (!field) {
       const b = find('[data-uia="search-box-launcher"]') || button(/^(search|szukaj|suche|recherche|buscar|cerca)/i) ||
         deep('a[href]').find((e) => shown(e) && (/search|szukaj|suche|recherche|buscar|cerca/i.test(label(e)) || /\/(search|szukaj)\b/.test(e.pathname)));
-      if (!b && !NETFLIX) return say('No search found here');
+      if (!b && !NETFLIX) return did('y', 'No search found here') || say('No search found here');
+      leaving('y', 'Search');
       try { sessionStorage.setItem(PENDING, Date.now()); } catch {}
       b ? b.click() : location.assign('/search');
       field = await waitForField();
     }
-    if (field) openKeyboard(field);
+    if (field) { did('y', 'Search'); openKeyboard(field); }
   }
   async function waitForField() {
     for (let i = 0; i < 30; i++) {
@@ -356,10 +407,11 @@
   addEventListener('pointerdown', () => (userAt = performance.now()), true);
 
   async function back() {
-    if (typing()) return document.activeElement.blur();
-    if (controls()) { controlsUntil = 0; cur = null; return; }
+    if (typing()) { did('back', 'Leave the text field'); return document.activeElement.blur(); }
+    if (controls()) { did('back', 'Hide player controls'); controlsUntil = 0; cur = null; return; }
     if (watching()) {
-      if (document.fullscreenElement) return void document.exitFullscreen();
+      if (document.fullscreenElement) { did('back', 'Exit fullscreen'); return void document.exitFullscreen(); }
+      leaving('back', 'Back');
       if (!NETFLIX) return history.back();
       wake(); await sleep(150);
       const b = document.querySelector('[data-uia="control-nav-back"] button,button[data-uia="control-nav-back"]');
@@ -367,12 +419,14 @@
     }
     const d = scope();
     if (d !== document) {
+      did('back', 'Close');
       const x = d.querySelector('[data-uia="previewModal-closebtn"]') || button(/^(x|×|✕|close|zamknij|schließen|fermer|cerrar|fechar|chiudi)(\s|$)/i, d);
       return x ? x.click() : (document.activeElement || document.body).dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
     }
-    if (history.length <= 1) chrome.runtime.sendMessage('closeTab');
-    else if (away || location.pathname !== HOME) history.back();
+    if (history.length <= 1) { did('back', 'Close this page'); chrome.runtime.sendMessage('closeTab'); }
+    else if (away || location.pathname !== HOME) { leaving('back', 'Back'); history.back(); }
+    else did('back', 'Nothing here');
   }
 
   // ---------- pointer (R3): for pages the d-pad cannot handle ----------
@@ -410,13 +464,14 @@
 
   // ---------- pages for televisions ----------
   const REMOTE = {
-    up: ['ArrowUp', 38], down: ['ArrowDown', 40], left: ['ArrowLeft', 37], right: ['ArrowRight', 39], a: ['Enter', 13], back: ['Escape', 27],
-    start: ['MediaPlayPause', 179], lb: ['MediaRewind', 227], rb: ['MediaFastForward', 228],
+    up: ['ArrowUp', 38], down: ['ArrowDown', 40], left: ['ArrowLeft', 37], right: ['ArrowRight', 39], a: ['Enter', 13, 'OK'], back: ['Escape', 27, 'Back'],
+    start: ['MediaPlayPause', 179, 'Play or pause'], lb: ['MediaRewind', 227, 'Rewind'], rb: ['MediaFastForward', 228, 'Fast forward'],
   };
   function remote(a) { // presses a key of a television remote
-    if (a === 'home') return goHome();
-    if (!REMOTE[a]) return;
-    const [key, keyCode] = REMOTE[a];
+    if (a === 'home') { leaving(a, 'Start page'); return goHome(); }
+    if (!REMOTE[a]) return did(a, 'Nothing here');
+    const [key, keyCode, text = 'Move'] = REMOTE[a];
+    did(a, text);
     const target = document.activeElement || document.body;
     for (const type of ['keydown', 'keyup']) {
       target.dispatchEvent(new KeyboardEvent(type, { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true }));
@@ -432,42 +487,55 @@
       if (keyboard.active && a === 'r3') { // away with the keyboard, on with the pointer
         keyboard.close(true);
         setPointer(true);
+        did(a, 'Pointer on');
         return say('Pointer on: move it with the left stick, click with', '', 'a');
       }
       if (keyboard.active && a !== 'home') return keyboard.act(a);
       if (a === 'r3') {
         setPointer(!mouse);
-        return (mouse ? say('Pointer on: move it with the left stick, click with', '', 'a') : say('Pointer off'));
+        const shown = did(a, mouse ? 'Pointer on' : 'Pointer off');
+        return mouse ? say('Pointer on: move it with the left stick, click with', '', 'a') : shown || say('Pointer off');
       }
-      if (mouse && a === 'a') return click();
-      if (a === 'home') return GAME ? undefined : goHome(); // games use Select themselves
+      if (mouse && a === 'a') { did(a, 'Click'); return click(); }
+      if (a === 'home') { // games use Select themselves
+        if (GAME) return did(a, 'Nothing here');
+        leaving(a, 'Start page');
+        return goHome();
+      }
       if (a === 'back') return await back();
       if (watching()) {
-        if (a === 'y') { const s = skip(); return s ? s.click() : say('Nothing to skip'); }
-        if (a === 'lb') return seek(-10);
-        if (a === 'rb') return seek(10);
-        if (a === 'lt') return seek(-60);
-        if (a === 'rt') return seek(60);
-        if (a === 'start') return send('toggle');
+        if (a === 'y') { const s = skip(); did(a, s ? 'Skip' : 'Nothing to skip') || s || say('Nothing to skip'); return s?.click(); }
+        if (a === 'lb') return seek(-10, a);
+        if (a === 'rb') return seek(10, a);
+        if (a === 'lt') return seek(-60, a);
+        if (a === 'rt') return seek(60, a);
+        if (a === 'start') return toggle(a);
         if (controls()) {
           controlsUntil = Date.now() + 6000; wake();
-          if (a === 'a') press(); else if (a !== 'x') await move(a);
+          if (a === 'a') press(); else if (a !== 'x') { did(a, 'Move'); await move(a); } else did(a, 'Nothing here');
           return;
         }
-        if (a === 'a') { const c = NETFLIX ? find(CONT) : find(SKIP_AD); if (c) c.click(); else { send('toggle'); wake(); } return; }
-        if (a === 'left') return seek(-10);
-        if (a === 'right') return seek(10);
+        if (a === 'a') {
+          const c = NETFLIX ? find(CONT) : find(SKIP_AD);
+          if (c) { did(a, NETFLIX ? 'Continue watching' : 'Skip ad'); c.click(); } else { toggle(a); wake(); }
+          return;
+        }
+        if (a === 'left') return seek(-10, a);
+        if (a === 'right') return seek(10, a);
+        did(a, 'Player controls');
         controlsUntil = Date.now() + 6000; wake(); await sleep(250); // up/down/X: player controls
         return focus((NETFLIX && find('button[data-uia^="control-play-pause"]')) || first());
       }
       if (a === 'a') return press();
       if (a === 'x') return fullscreen();
       if (a === 'y') return await search();
-      if (a === 'start') return send('toggle');
-      if (/^(up|down|left|right)$/.test(a)) return await move(a);
+      if (a === 'start') return toggle(a);
+      if (/^(up|down|left|right)$/.test(a)) { did(a, 'Move'); return await move(a); }
       const sc = alive() && cur.closest(SCROLLER);
-      if (sc && a === 'lb') return await pageRow(sc, 'left');
-      if (sc && a === 'rb') return await pageRow(sc, 'right');
+      if (sc && a === 'lb') { did(a, 'Row to the left'); return await pageRow(sc, 'left'); }
+      if (sc && a === 'rb') { did(a, 'Row to the right'); return await pageRow(sc, 'right'); }
+      if (a === 'lb' || a === 'rb') did(a, 'Nothing here');
+      if (a === 'lt' || a === 'rt') did(a, a === 'rt' ? 'Scroll down' : 'Scroll up');
       if (a === 'lt' || a === 'rt') scrollBy({ top: (a === 'rt' ? 1 : -1) * innerHeight * 0.8, behavior: 'smooth' });
     } finally { busy = false; }
   }
@@ -487,9 +555,10 @@
   let config = globalThis.watchDeckyConfig || {}, confirm = 'bottom', style = 'xbox';
   // Four dots with the right one filled: findable without reading any symbol.
   const DOTS = { n: [8, 3], w: [3, 8], e: [13, 8], s: [8, 13] };
+  const NAMES = { up: '↑', down: '↓', left: '←', right: '→', start: 'Start', home: 'Select', r3: 'R3', stick: 'Right stick' };
   function buttonFor(action) { // safe markup for a button, by what it does
     const place = Object.keys(ACTIONS[confirm]).find((p) => ACTIONS[confirm][p] === action);
-    if (!place) return STYLES[style][action] || '';
+    if (!place) return STYLES[style][action] || NAMES[action] || '';
     return `<svg viewBox="0 0 16 16" style="width:1.25em;height:1.25em;vertical-align:-.25em;margin-right:.25em" fill="#7d8da0">${Object.entries(DOTS).map(([p, [x, y]]) =>
       `<circle cx="${x}" cy="${y}" r="${p === place ? 2.9 : 1.9}"${p === place ? ' fill="#ffb02e"' : ''}/>`).join('')}</svg>${STYLES[style][place]}`;
   }
@@ -510,7 +579,7 @@
       confirm: fromGuide[2], style: fromGuide[3], epoch: config.epoch, rev: config.rev } })).then(loadButtons);
   }
   applyButtons();
-  loadButtons();
+  loadButtons().then(resume);
   // Pick up changes made in the panel while this page stays open.
   let configAt = performance.now();
   function refreshConfig() {
@@ -534,7 +603,7 @@
     bar.style.cssText = `height:6px;margin-top:10px;border-radius:3px;background:linear-gradient(90deg,#ffb02e ${part * 100}%,#fff4 0)`;
     toast.append(bar);
   }
-  let speedAt = 0, speeding = false;
+  let speedAt = 0, speeding = false, scrolling = false;
   function poll(now) {
     requestAnimationFrame(poll);
     const on = new Set();
@@ -557,6 +626,7 @@
       if (gameOn !== gaming(now)) {
         gameOn = !gameOn;
         keyboard.close(true); setPointer(false); ring.style.display = 'none';
+        if (badge.isConnected) badge.hidePopover();
         if (gameOn) say('The gamepad is with the game. Hold Select + Start to close', '', '', 4000);
       }
       if (gameOn) {
@@ -568,7 +638,8 @@
         return;
       }
     }
-    if (sy && !TV && !watching()) scrollBy(0, sy * 22);
+    if (sy && !TV && !watching()) { if (!scrolling) did('stick', 'Scroll'); scrollBy(0, sy * 22); }
+    scrolling = !!sy;
     for (const a of on) {
       if (a === 'home') { held[a] = now; continue; } // on release, because Select + Start closes
       // While a film plays, a short press of confirm pauses and holding it plays at double speed.
@@ -578,7 +649,7 @@
     }
     if (speedAt && now > speedAt) {
       if (!speeding) { speeding = true; send('fast'); }
-      speedAt = now + 700; say('2× speed'); // keeps the message up
+      speedAt = now + 700; did('a', '2× speed', true) || say('2× speed'); // keeps the message up
     }
     for (const a in held) if (!on.has(a)) {
       delete held[a];

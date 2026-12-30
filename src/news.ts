@@ -1,10 +1,8 @@
 /** Shown once in the panel after an update, until it is dismissed. */
 export const NEWS = {
-  version: "1.7.0",
+  version: "1.8.0",
   items: [
-    "Every service can have its own zoom. Press its gear.",
-    "Try the tablet or TV version of a page, also behind the gear. This is experimental.",
-    "Check for updates right here. The Watch list is folded now, press it to open.",
+    "New under Settings, Controls: show button actions on screen. Every press shows the button and what it did.",
   ],
 };
 
