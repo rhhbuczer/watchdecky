@@ -3,3 +3,4 @@ dist/
 __pycache__/
 WatchDecky.zip
 WatchDecky-Installer.zip
+*.whl
