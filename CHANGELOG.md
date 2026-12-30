@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.3
+
+- Controls: clearer name for the button layout setting.
+
 ## 1.8.2
 
 - Controls: the layout printed on your buttons comes first, then which button confirms.
