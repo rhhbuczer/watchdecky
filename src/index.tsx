@@ -1,12 +1,12 @@
 import { definePlugin, routerHook } from "@decky/api";
 import { ButtonItem, DialogButton, Field, Focusable, Navigation, PanelSection, PanelSectionRow, showModal, staticClasses } from "@decky/ui";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { api, guard, say } from "./api";
 import { AboutModal } from "./modals";
 import { NEWS, isNews } from "./news";
 import { ROUTE, Settings } from "./pages";
 import { adoptShortcuts, launch } from "./steam";
-import { inLibrary, installUpdate, prepare, refresh, run, stop, useFresh, useStore } from "./store";
+import { checkUpdate, inLibrary, installUpdate, prepare, refresh, run, stop, useFresh, useStore } from "./store";
 
 /** Finishes the move from a former name of this plugin. */
 async function adopt() {
@@ -22,24 +22,29 @@ const open = (page: string) => {
   Navigation.Navigate(`${ROUTE}/${page}`);
 };
 
-/** The quick access panel: things to watch, and whatever needs attention right now. */
+const LIST = "watchdecky-list";
+const remembered = (key: string) => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+
+/** The quick access panel: settings, updates, whatever needs attention right now, and a folded list to watch. */
 function Panel() {
   useFresh();
-  const { st, job, update } = useStore();
+  const { st, job, update, busy } = useStore();
+  const [listOpen, setListOpen] = useState(() => remembered(LIST) === "open");
   useEffect(() => void guard(async () => {
     const s = await api.status();
     if (!s.aboutSeen) showModal(<AboutModal repo={s.repo} />);
   }), []);
   if (!st) return <PanelSection title="Loading…" />;
+  const toggleList = () => {
+    setListOpen(!listOpen);
+    try { localStorage.setItem(LIST, listOpen ? "" : "open"); } catch { /* it just opens folded next time */ }
+  };
   const mine = inLibrary(st);
 
   return (
     <>
-      {update && (
-        <PanelSection title="Update available">
-          <PanelSectionRow><ButtonItem layout="below" description={update.notes} onClick={installUpdate}>Install {update.version}</ButtonItem></PanelSectionRow>
-        </PanelSection>
-      )}
       {isNews(st.newsSeen) && (
         <PanelSection title={`New in ${NEWS.version}`}>
           {NEWS.items.map((text) => <PanelSectionRow key={text}><div style={{ fontSize: 13, lineHeight: 1.4, padding: "4px 0" }}>{text}</div></PanelSectionRow>)}
@@ -70,18 +75,24 @@ function Panel() {
             ))}
           </Focusable>
         </PanelSectionRow>
+        {update ? (
+          <PanelSectionRow><ButtonItem layout="below" description={update.notes} onClick={installUpdate}>Install {update.version}</ButtonItem></PanelSectionRow>
+        ) : st.canUpdate && (
+          <PanelSectionRow><ButtonItem layout="below" disabled={busy} description={`Version ${st.version}`} onClick={checkUpdate}>Check for updates</ButtonItem></PanelSectionRow>
+        )}
       </PanelSection>
 
       {job?.error && <PanelSection><PanelSectionRow><Field label="Something went wrong" description={job.error} /></PanelSectionRow></PanelSection>}
 
       {st.ready && (
-        <PanelSection title="Watch">
-          {mine.map((s) => (
+        <PanelSection>
+          <PanelSectionRow><ButtonItem layout="below" onClick={toggleList}>{listOpen ? "▾" : "▸"} Watch ({mine.length})</ButtonItem></PanelSectionRow>
+          {listOpen && mine.map((s) => (
             <PanelSectionRow key={s.id}>
               <ButtonItem layout="below" onClick={() => { Navigation.CloseSideMenus(); launch(s.appid!); }}>{s.name}</ButtonItem>
             </PanelSectionRow>
           ))}
-          {!mine.length && <PanelSectionRow><Field label="Nothing here yet" description="Choose your services to get started." /></PanelSectionRow>}
+          {listOpen && !mine.length && <PanelSectionRow><Field label="Nothing here yet" description="Choose your services to get started." /></PanelSectionRow>}
         </PanelSection>
       )}
     </>

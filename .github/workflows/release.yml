@@ -22,6 +22,9 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11" # Decky's older builds
       - run: python3 -m py_compile main.py defaults/helper.py && bash -n defaults/launch.sh && bash -n installer/install.sh && for f in defaults/ext/*.js; do node --check "$f" || exit 1; done
       - run: npm run package
         env:

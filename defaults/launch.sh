@@ -12,7 +12,8 @@ unset LD_PRELOAD LD_LIBRARY_PATH
 
 ENGINE="$(cat -- "$DIR/engine" 2>/dev/null || echo chromium)"
 [[ "$ID" == --setup ]] && ENGINE=chrome
-SCALE="$(cat -- "$DIR/scale" 2>/dev/null || echo 1.5)"
+SCALE="$(cat -- "$DIR/services/$ID.scale" 2>/dev/null || cat -- "$DIR/scale" 2>/dev/null || echo 1.5)"
+VIEW="$(cat -- "$DIR/services/$ID.view" 2>/dev/null)"
 [[ "$SCALE" =~ ^[0-9](\.[0-9]+)?$ ]] || SCALE=1.5
 case "$ENGINE" in
   chrome) APP=com.google.Chrome ;;
@@ -26,9 +27,9 @@ else
   URL="$(head -n1 -- "$DIR/services/$ID.url")" || exit 1
   [[ "$URL" =~ ^https?:// ]] || { echo "Invalid address: $URL" >&2; exit 1; }
   # Show the controls guide once, then continue to the service.
-  # Sites that get the gamepad for themselves do not need it.
+  # Without gamepad control it is not needed, and pages for televisions use the d-pad their own way.
   PAGE=start
-  if ! grep -qs '"controls": false' -- "$DIR/services/$ID.site.json"; then
+  if [[ "$VIEW" != tv ]] && ! grep -qs '"controls": false' -- "$DIR/services/$ID.site.json"; then
     [[ -e "$DIR/guide-seen-$ENGINE" ]] || PAGE=guide
     touch "$DIR/guide-seen-$ENGINE"
   fi
@@ -86,6 +87,15 @@ fi
 grep -qs '"kind": "game"' -- "$DIR/services/$ID.site.json" && ARGS+=(--webrtc-ip-handling-policy=default)
 # Browsers do not take a gamepad press for a click and would block the windows it opens. Only where the site may lead anywhere.
 grep -qs '"blockLinks": false' -- "$DIR/services/$ID.site.json" && ARGS+=(--disable-popup-blocking)
+# Asks for the page that tablets or televisions get, by naming such a device. The browser version stays the real one.
+if [[ -n "$VIEW" ]]; then
+  MAJOR="$(LC_ALL=C flatpak info "$APP" 2>/dev/null | sed -nE 's/^ *Version: *([0-9]+)\..*/\1/p' | head -n1)"
+  CHROME="AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${MAJOR:-140}.0.0.0"
+  case "$VIEW" in
+    tablet) ARGS+=(--touch-events=enabled "--user-agent=Mozilla/5.0 (Linux; Android 10; K) $CHROME Safari/537.36") ;;
+    tv) ARGS+=("--user-agent=Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) $CHROME TV Safari/537.36") ;;
+  esac
+fi
 [[ "$ID" == --setup ]] || ARGS+=(--ozone-platform=x11 --kiosk --force-device-scale-factor="$SCALE")
 
 # /run/udev: without it the sandboxed browser cannot see gamepads.

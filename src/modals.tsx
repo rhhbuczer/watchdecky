@@ -1,6 +1,6 @@
-import { ButtonItem, ConfirmModal, TextField, ToggleField, showModal } from "@decky/ui";
+import { ButtonItem, ConfirmModal, DropdownItem, TextField, ToggleField, showModal } from "@decky/ui";
 import { type ReactNode, useState } from "react";
-import { type Browser, type Engine, type Kind, type Service, api, guard, say } from "./api";
+import { type Browser, type Engine, type Kind, type Service, type View, api, guard, say } from "./api";
 import { removeCollection, removeFromLibrary } from "./steam";
 import { removeService, run, useStore } from "./store";
 
@@ -108,6 +108,10 @@ export function AddModal({ kind, closeModal, done }: { kind: Kind; closeModal?: 
   );
 }
 
+const VIEWS: { data: View; label: string }[] = [
+  { data: "computer", label: "Computer" }, { data: "tablet", label: "Tablet (experimental)" }, { data: "tv", label: "TV (experimental)" },
+];
+
 /** The settings of one service. Every switch takes effect the next time it is opened. */
 export function SiteModal({ id, closeModal }: { id: string; closeModal?: () => void }) {
   const { st, busy } = useStore();
@@ -115,10 +119,15 @@ export function SiteModal({ id, closeModal }: { id: string; closeModal?: () => v
   if (!st || !s) return null;
   return (
     <ConfirmModal strTitle={s.name} strOKButtonText="Done" bAlertDialog closeModal={closeModal} onOK={closeModal} onCancel={closeModal}>
-      <ToggleField label="Use controls" description={s.kind === "game" ? "For the menus. While you play, the gamepad belongs to the game." : "Without them, use the touchscreen, and hold Select + Start to close."}
+      <ToggleField label="Use controls" description={s.kind === "game" ? "For the menus. If one press does two things, the site handles the gamepad itself: turn this off. Touch works either way." : "Without them, use the touchscreen, and hold Select + Start to close."}
         checked={s.controls} disabled={busy} onChange={(on) => run(() => api.setOption(id, "controls", on))} />
       <ToggleField label="Stay on this site" description="Blocks links and ads that lead to other sites. Sign-in and payment pages still open."
         checked={s.stay} disabled={busy} onChange={(on) => run(() => api.setOption(id, "stay", on))} />
+      <DropdownItem label="Zoom" disabled={busy} selectedOption={s.zoom ?? 0}
+        rgOptions={[{ data: 0, label: `Same as others (${st.scale})` }, ...[1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3].map((z) => ({ data: z, label: `${z}` }))]}
+        onChange={(o) => run(() => api.setOption(id, "zoom", o.data || null))} />
+      <DropdownItem label="Page version" description="Asks the site for another version of its page. If something breaks, go back to Computer." disabled={busy}
+        selectedOption={s.view} rgOptions={VIEWS} onChange={(o) => run(() => api.setOption(id, "view", o.data))} />
       {s.custom && (
         <ButtonItem label="Remove this site" description={s.url} disabled={busy} onClick={() => showModal(
           <ConfirmModal strTitle={`Remove ${s.name}?`} strOKButtonText="Remove" bDestructiveWarning

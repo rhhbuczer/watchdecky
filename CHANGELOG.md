@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.0
+
+- Fixed: *Page zoom* under Appearance had no effect.
+- Every service can have its own zoom.
+- Experimental: ask a site for the version of its page made for tablets or televisions. For YouTube, TV opens the interface known from smart TVs.
+- The panel has a button to check for updates, and the Watch list is folded until you open it.
+- A note for game services that handle the gamepad themselves, such as Amazon Luna.
+
 ## 1.6.2
 
 - Fixed: links that open a new window did nothing when opened with the gamepad, even with *Stay on this site* turned off.

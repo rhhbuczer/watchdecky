@@ -60,10 +60,12 @@
   const NETFLIX = /(^|\.)netflix\.com$/.test(location.hostname);
   const YOUTUBE = /(^|\.)youtube\.com$/.test(location.hostname);
   const HOME = NETFLIX ? '/browse' : '/';
+  // Pages for televisions move a selection of their own with the arrow keys. YouTube has one only at this address.
+  const TV = SITE.view === 'tv' && (!YOUTUBE || location.pathname.startsWith('/tv'));
   // Outside the service, "home" is the way back to it.
   const host = (h) => h.replace(/^www\./, '');
   const away = !!SITE.url && SITE.blockLinks === false && !`.${location.hostname}`.endsWith(`.${host(new URL(SITE.url).hostname)}`);
-  const goHome = () => location.assign(away ? SITE.url : HOME);
+  const goHome = () => location.assign(away || TV ? SITE.url : HOME);
   let gameUntil = 0;
   if (GAME) addEventListener('message', (e) => { if (e.data?.watchDeckyGame) gameUntil = performance.now() + 1500; });
   const SEL = 'a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],' +
@@ -348,7 +350,7 @@
   // However a search box gets the focus, by touch or by the page itself, the keyboard follows.
   addEventListener('focusin', (e) => {
     const f = e.composedPath()[0];
-    if (!keyboard.active && keyboard.isSearch(f) && !watching() && performance.now() - userAt < 2500) openKeyboard(f);
+    if (!TV && !keyboard.active && keyboard.isSearch(f) && !watching() && performance.now() - userAt < 2500) openKeyboard(f);
   }, true);
   let userAt = -1e9;
   addEventListener('pointerdown', () => (userAt = performance.now()), true);
@@ -406,8 +408,24 @@
     },
   });
 
+  // ---------- pages for televisions ----------
+  const REMOTE = {
+    up: ['ArrowUp', 38], down: ['ArrowDown', 40], left: ['ArrowLeft', 37], right: ['ArrowRight', 39], a: ['Enter', 13], back: ['Escape', 27],
+    start: ['MediaPlayPause', 179], lb: ['MediaRewind', 227], rb: ['MediaFastForward', 228],
+  };
+  function remote(a) { // presses a key of a television remote
+    if (a === 'home') return goHome();
+    if (!REMOTE[a]) return;
+    const [key, keyCode] = REMOTE[a];
+    const target = document.activeElement || document.body;
+    for (const type of ['keydown', 'keyup']) {
+      target.dispatchEvent(new KeyboardEvent(type, { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true }));
+    }
+  }
+
   // ---------- actions ----------
   async function act(a) {
+    if (TV && a !== 'r3' && !(mouse && a === 'a')) return remote(a);
     if (busy) return;
     busy = true;
     try {
@@ -509,7 +527,7 @@
 
   const gaming = cached(() => GAME && (performance.now() < gameUntil || streaming()), 250);
   let gameOn = false;
-  const playing = () => watching() && !controls() && !keyboard.active && !mouse && media()?.paused === false && !find(SKIP_AD);
+  const playing = () => !TV && watching() && !controls() && !keyboard.active && !mouse && media()?.paused === false && !find(SKIP_AD);
   function progress(part) { // how long Start still has to be held
     say('Hold to close');
     const bar = document.createElement('div');
@@ -550,7 +568,7 @@
         return;
       }
     }
-    if (sy && !watching()) scrollBy(0, sy * 22);
+    if (sy && !TV && !watching()) scrollBy(0, sy * 22);
     for (const a of on) {
       if (a === 'home') { held[a] = now; continue; } // on release, because Select + Start closes
       // While a film plays, a short press of confirm pauses and holding it plays at double speed.
@@ -587,7 +605,7 @@
       const ad = !NETFLIX && !!find(SKIP_AD);
       if (ad && !adHint) watching() ? say('Skip ad', 'a') : say('You can skip the ad now');
       adHint = ad;
-      if (!busy && !mouse && !typing() && !watching() && scope() !== document && !alive()) focus(first());
+      if (!TV && !busy && !mouse && !typing() && !watching() && scope() !== document && !alive()) focus(first());
     }
     if (now > wakeAt && controls()) { wakeAt = now + 900; wake(); }
 
@@ -596,7 +614,7 @@
     const host = fs && !/^(video|iframe)$/.test(fs.localName) ? fs : document.documentElement;
     if (ring.parentNode !== host) host.append(ring, toast, pointer);
     pointer.style.left = mx + 'px'; pointer.style.top = my + 'px';
-    const vis = !mouse && !keyboard.active && (!watching() || controls()) && alive();
+    const vis = !TV && !mouse && !keyboard.active && (!watching() || controls()) && alive();
     ring.style.display = vis ? 'block' : 'none';
     if (vis) {
       const r = (curRect = cur.getBoundingClientRect());
@@ -619,7 +637,7 @@
   const KEY = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', Escape: 'back' };
   addEventListener('keydown', (e) => {
     const a = KEY[e.key];
-    if (!a || !e.isTrusted || gaming() || e.ctrlKey || e.altKey || e.metaKey || (typing() && a !== 'back' && !keyboard.active)) return;
+    if (!a || !e.isTrusted || TV || gaming() || e.ctrlKey || e.altKey || e.metaKey || (typing() && a !== 'back' && !keyboard.active)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (performance.now() - (lastPad[a] || -1e9) < 80) return;
     act(a);

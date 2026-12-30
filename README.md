@@ -61,7 +61,12 @@ Add them under **Settings → Services**, in one of three groups. Amazon Luna is
 
 While you play a game, the gamepad belongs to the game. With *Use controls* off, use the touchscreen, and hold Select + Start to close.
 
-Every service has a tick, which puts it into your Steam library, and a gear with these switches. They apply the next time you open it.
+**Amazon Luna** also handles the gamepad itself. If one press does two things in its menus, turn off *Use controls* for it, and see which way you like better. The touchscreen works either way.
+
+Every service has a tick, which puts it into your Steam library, and a gear with its settings. They apply the next time you open it. Besides the two switches, you can set there:
+
+- **Zoom**, if a service needs another one than the rest.
+- **Page version** (experimental): asks the site for the page it gives to tablets or televisions. Video services may send you to their app instead or refuse to play, and YouTube can close its TV page to browsers at any time. If something breaks, go back to *Computer*. On TV pages the d-pad, confirm and back work like a remote.
 
 ## Good to know
 

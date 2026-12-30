@@ -3,7 +3,9 @@ import type { Artwork } from "./steam";
 
 /** What a site is for, and so what the gamepad does there. */
 export type Kind = "video" | "game" | "web";
-export type Service = { id: string; name: string; url: string; custom: boolean; kind: Kind; controls: boolean; stay: boolean; appid?: number | null };
+/** What kind of device the service takes the browser for. */
+export type View = "computer" | "tablet" | "tv";
+export type Service = { id: string; name: string; url: string; custom: boolean; kind: Kind; controls: boolean; stay: boolean; zoom: number | null; view: View; appid?: number | null };
 export type Job = { running: boolean; text: string; error: string };
 export type Engine = "chromium" | "chrome";
 export type Confirm = "bottom" | "right";
@@ -36,7 +38,7 @@ export const api = {
   setUpdates: callable<[boolean], void>("set_updates"),
   newsSeen: callable<[], void>("news_seen"),
   addCustom: callable<[string, string, Kind], Service>("add_custom"),
-  setOption: callable<[string, "controls" | "stay", boolean], void>("set_option"),
+  setOption: callable<[string, "controls" | "stay" | "zoom" | "view", boolean | number | string | null], void>("set_option"),
   removeCustom: callable<[string], void>("remove_custom"),
   setAppid: callable<[string, number | null], void>("set_appid"),
   replayGuide: callable<[], void>("replay_guide"),

@@ -1,10 +1,10 @@
 /** Shown once in the panel after an update, until it is dismissed. */
 export const NEWS = {
-  version: "1.6.2",
+  version: "1.7.0",
   items: [
-    "Links opened with the gamepad work when Stay on this site is off, and the gamepad works on the pages they lead to.",
-    "Amazon Luna is built in. The gamepad controls its menus, and belongs to the game while you play.",
-    "Every service has the switches Use controls and Stay on this site. Press its gear.",
+    "Every service can have its own zoom. Press its gear.",
+    "Try the tablet or TV version of a page, also behind the gear. This is experimental.",
+    "Check for updates right here. The Watch list is folded now, press it to open.",
   ],
 };
 

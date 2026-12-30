@@ -42,6 +42,9 @@ CONFIRM = ("bottom", "right")
 STYLES = ("retro", "xbox", "playstation")
 # Kinds of services, and how their switches start: gamepad control, stay on this site.
 KINDS = {"video": (True, True), "game": (True, False), "web": (True, False)}
+# What kind of device a service takes the browser for.
+VIEWS = ("computer", "tablet", "tv")
+TV_URLS = {"youtube": "https://www.youtube.com/tv"}  # services with a separate address for televisions
 GUIDE_REV = 5  # raise it when everyone should see the guide again
 REPO = "rhhbuczer/watchdecky"
 
@@ -237,9 +240,9 @@ class Plugin:
         """Every service with its settings."""
         for sid, name, url, _, _, kind in BUILTIN:
             yield {"id": sid, "name": name, "url": url, "kind": kind, "custom": False,
-                   **dict(zip(("controls", "stay"), KINDS[kind])), **self.cfg["options"].get(sid, {})}
+                   **dict(zip(("controls", "stay"), KINDS[kind])), "zoom": None, "view": "computer", **self.cfg["options"].get(sid, {})}
         for c in self.cfg["custom"]:
-            yield {**c, "custom": True}
+            yield {"zoom": None, "view": "computer", **c, "custom": True}
 
     @property
     def _src(self):
@@ -276,9 +279,14 @@ class Plugin:
         shutil.rmtree(SITES, ignore_errors=True)
         for s in services:
             name = SITES / s["id"]
-            write(name.with_suffix(".url"), s["url"] + "\n")
+            url = TV_URLS.get(s["id"], s["url"]) if s["view"] == "tv" else s["url"]
+            write(name.with_suffix(".url"), url + "\n")
+            if s["zoom"]:
+                write(name.with_suffix(".scale"), f"{s['zoom']}\n")
+            if s["view"] != "computer":
+                write(name.with_suffix(".view"), s["view"] + "\n")
             write(name.with_suffix(".site.json"), json.dumps(
-                {"blockLinks": s["stay"], "controls": s["controls"], "kind": s["kind"], "url": s["url"]}) + "\n")
+                {"blockLinks": s["stay"], "controls": s["controls"], "kind": s["kind"], "url": url, "view": s["view"]}) + "\n")
             if s["controls"] and s["stay"] and s["kind"] != "game":
                 continue  # the common manifest fits
             # Closing has to work wherever the site leads. Without gamepad control, that and finger scrolling is all that runs.
@@ -296,14 +304,16 @@ class Plugin:
 
     def _engine_files(self):
         write(DIR / "engine", self.cfg["engine"] + "\n")
+        write(DIR / "scale", f"{self.cfg['scale']}\n")
         config = json.dumps({"epoch": self.cfg["epoch"], "closeMs": self.cfg["close_ms"],
                              "confirm": self.cfg["confirm"], "style": self.cfg["style"], "rev": self.cfg["rev"]})
         write(EXT / "config.json", config)  # for the service worker
         write(EXT / "config.js", f"globalThis.watchDeckyConfig = {config};\n")  # for the pages
         write(DIR / "buttons", f"confirm={self.cfg['confirm']}&style={self.cfg['style']}&hold={self.cfg['close_ms']}\n")  # for the guide
         if self.cfg["engine"] == "chrome":
+            icon = ENGINES["chrome"]
             write(SETUP, "[Desktop Entry]\nType=Application\nName=WatchDecky Setup\n"
-                         f'Exec="{DIR}/launch.sh" --setup\nIcon={ENGINES['chrome']}\nTerminal=false\nCategories=AudioVideo;\n', 0o644)
+                         f'Exec="{DIR}/launch.sh" --setup\nIcon={icon}\nTerminal=false\nCategories=AudioVideo;\n', 0o644)
         else:
             SETUP.unlink(missing_ok=True)
 
@@ -520,16 +530,20 @@ class Plugin:
         self._sites()
         return item
 
-    async def set_option(self, sid, option, on):
-        """Changes one switch of a service. Applies the next time it is opened."""
-        if option not in ("controls", "stay"):
+    async def set_option(self, sid, option, value):
+        """Changes one setting of a service. Applies the next time it is opened."""
+        if option in ("controls", "stay"):
+            value = bool(value)
+        elif option == "zoom":
+            value = min(3.0, max(1.0, round(float(value), 2))) if value else None  # None: as set for all services
+        elif option != "view" or value not in VIEWS:
             raise ValueError("This cannot be changed")
         item = next((c for c in self.cfg["custom"] if c["id"] == sid), None)
         if item is None:
             if all(b[0] != sid for b in BUILTIN):
                 raise ValueError("Unknown service")
             item = self.cfg["options"].setdefault(sid, {})
-        item[option] = bool(on)
+        item[option] = value
         self._save()
         self._sites()
 
