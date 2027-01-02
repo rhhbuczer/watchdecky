@@ -27,16 +27,10 @@ ENGINES = {
     "chrome": "com.google.Chrome",
 }
 
-# Former names of this plugin, newest first: settings file, working folder, browser profile.
-FORMER = [
-    ("WatchDeck/settings.json", "WatchDeck", "watchdeck"),
-    ("VOD-Pad/vod.json", "VOD-Pad", "vod-pad"),
-    ("VOD Pad/vod.json", "VOD-Pad", "vod-pad"),
-]
 
-# Defaults until the guide or the settings say otherwise. ARM handhelds such as the Odin 3 have A on the right.
+# Defaults until the guide or the settings say otherwise. ARM handhelds such as the Odin 3 mostly have retro letters.
 RETRO = os.uname().machine == "aarch64"
-DEFAULT_CONFIRM = "right" if RETRO else "bottom"
+DEFAULT_CONFIRM = "bottom"
 DEFAULT_STYLE = "retro" if RETRO else "xbox"
 CONFIRM = ("bottom", "right")
 STYLES = ("retro", "xbox", "playstation")
@@ -59,7 +53,7 @@ BUILTIN = [
     ("disney", "Disney+", "https://www.disneyplus.com/", "Disney+", ["*://*.disneyplus.com/*"], "video"),
     ("luna", "Amazon Luna", "https://luna.amazon.com/", "Amazon Luna", ["*://luna.amazon.com/*"], "game"),
 ]
-# Pages where people type passwords for other services. Gamepad control never runs there.
+# Pages where people type passwords for other services. Gamepad control never runs there, only the hint in signin.js.
 SIGN_IN = ["*://accounts.google.com/*", "*://appleid.apple.com/*", "*://idmsa.apple.com/*", "*://login.live.com/*",
            "*://login.microsoftonline.com/*", "*://*.facebook.com/login*", "*://github.com/login*", "*://*.paypal.com/*"] + [
            f"*://www.amazon.{t}/ap/*" for t in AMAZON + ["pl", "nl", "se", "com.be", "com.mx"]]
@@ -137,18 +131,18 @@ def write(path, text, mode=0o600):
 class Plugin:
     async def _main(self):
         self.job = {"running": False, "text": "", "error": ""}
+        self.no_icon = set()
         self.task = None
         self.removed = False
         self.update_cache = (0, None)
-        self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True, "adopt": False,
+        self.browser_cache = (0, "", None)
+        self.cfg = {"custom": [], "appids": {}, "engine": "chromium", "scale": 1.5, "sgdb_key": "", "updates": True,
                     "confirm": DEFAULT_CONFIRM, "style": DEFAULT_STYLE, "rev": 1, "installed": [], "close_ms": 1500, "epoch": 1, "guide_rev": 0, "about_seen": False, "news_seen": "",
                     "alias": {}, "show_buttons": False}
         try:
             self.cfg.update(json.loads(SETTINGS.read_text("utf-8")))
         except FileNotFoundError:
-            self._adopt()
-            if not self.cfg["adopt"]:
-                self.cfg["news_seen"] = self._version()  # nothing is news on a first install
+            self.cfg["news_seen"] = self._version()  # nothing is news on a first install
         except ValueError:
             decky.logger.exception("Settings are damaged, starting over")
         self._migrate()
@@ -182,6 +176,7 @@ class Plugin:
             if c.get("kind") not in KINDS:
                 c.update(kind="video", controls=True, stay=stay)
         self.cfg.pop("browser_for", None)
+        self.cfg.pop("adopt", None)
         if "options" not in self.cfg:
             self.cfg["options"] = {} if stay else {b[0]: {"stay": False} for b in BUILTIN if b[5] == "video"}
             for c in self.cfg["custom"]:
@@ -199,37 +194,6 @@ class Plugin:
             self.cfg["options"]["luna"] = {"stay": own["stay"]}
             if own["id"] in self.cfg["appids"]:
                 self.cfg["appids"]["luna"] = self.cfg["appids"].pop(own["id"])
-
-    def _adopt(self):
-        """Takes over settings, sign-ins and Widevine from a former name. The panel then moves the shortcuts."""
-        former = next(((SETTINGS.parent.parent / f, HOME / d, p) for f, d, p in FORMER
-                       if (SETTINGS.parent.parent / f).exists()), None)
-        if not former:
-            return
-        source, folder, profile = former
-        try:
-            self.cfg.update(json.loads(source.read_text("utf-8")))
-        except ValueError:
-            decky.logger.exception("The former settings are damaged")
-            return
-        self.cfg["adopt"] = True
-        for app in ENGINES.values():
-            old, new = HOME / ".var/app" / app / profile, HOME / ".var/app" / app / "watchdecky"
-            if old.is_dir() and not new.exists():
-                old.rename(new)
-                if (new / "WidevineCdm").is_dir():  # its hint file holds the old path; launch.sh recreates it
-                    shutil.rmtree(new / "WidevineCdm", ignore_errors=True)
-        if (folder / "widevine").is_dir() and not (DIR / "widevine").exists():
-            DIR.mkdir(parents=True, exist_ok=True)
-            (folder / "widevine").rename(DIR / "widevine")
-
-    async def adopted(self):
-        self.cfg["adopt"] = False
-        self._save()
-        for folder in {f[1] for f in FORMER}:
-            shutil.rmtree(HOME / folder, ignore_errors=True)
-        for name in ("vod-pad-konfiguracja", "vod-pad-setup", "watchdeck-setup"):
-            (APPS / f"{name}.desktop").unlink(missing_ok=True)
 
     def _save(self):
         if self.removed:
@@ -269,6 +233,8 @@ class Plugin:
         base = json.loads((self._src / "ext/manifest.json").read_text("utf-8"))
         base["version"] = self._version()  # a new version makes the browser drop its cached service worker
         control, player = base["content_scripts"]
+        signin = {"matches": SIGN_IN, "run_at": "document_idle", "js": ["config.js", "site.js", "signin.js"]}
+        base["content_scripts"] = [control, player, signin]
         everywhere = ["*://*/*"]
         own = {b[0]: b[4] for b in BUILTIN} | {c["id"]: match_patterns(c["url"]) for c in self.cfg["custom"]}
         services = list(self._services())
@@ -287,7 +253,12 @@ class Plugin:
                 write(name.with_suffix(".view"), s["view"] + "\n")
             write(name.with_suffix(".site.json"), json.dumps(
                 {"blockLinks": s["stay"], "controls": s["controls"], "kind": s["kind"], "url": url, "view": s["view"]}) + "\n")
+            mine = base
+            if s["id"] == "youtube" and s["controls"] and s["view"] == "computer":  # its "Skip" button only takes real clicks, see bg.js
+                mine = {**base, "permissions": base["permissions"] + ["debugger"]}
             if s["controls"] and s["stay"] and s["kind"] != "game":
+                if mine is not base:
+                    write(name.with_suffix(".manifest.json"), json.dumps(mine, indent=2))
                 continue  # the common manifest fits
             # Closing has to work wherever the site leads. Without gamepad control, that and finger scrolling is all that runs.
             close = {"run_at": "document_idle", "js": ["config.js", "site.js"] + ["touch.js"] * (s["kind"] != "game") + ["close.js"]}
@@ -295,10 +266,10 @@ class Plugin:
             if s["controls"]:
                 scripts = [{**control, "matches": where, "exclude_matches": SIGN_IN}, player,
                            # In games it runs next to the gamepad control and does all the closing, whatever the other scripts do.
-                           {**close, "matches": where if s["kind"] == "game" else SIGN_IN}]
+                           *([{**close, "matches": where}] if s["kind"] == "game" else []), signin]
             else:
-                scripts = [{**close, "matches": where}]
-            write(name.with_suffix(".manifest.json"), json.dumps({**base, "content_scripts": scripts}, indent=2))
+                scripts = [{**close, "matches": where}, signin]
+            write(name.with_suffix(".manifest.json"), json.dumps({**mine, "content_scripts": scripts}, indent=2))
         for old, new in self.cfg["alias"].items():
             write(SITES / f"{old}.alias", new + "\n")
 
@@ -389,7 +360,6 @@ class Plugin:
             "engine": self.cfg["engine"],
             "scale": self.cfg["scale"],
             "artKey": "own" if self.cfg["sgdb_key"] else "built-in" if self._release().get("sgdb_key") else "",
-            "adopt": self.cfg["adopt"],
             "confirm": self.cfg["confirm"],
             "style": self.cfg["style"],
             "closeMs": self.cfg["close_ms"],
@@ -511,6 +481,7 @@ class Plugin:
             if engine == "chromium":
                 self.job["text"] = "Downloading Widevine from Google…"
                 await self._helper("widevine", {"dest": str(DIR / "widevine")}, timeout=1800)
+            self.browser_cache = (0, "", None)
             self.job["text"] = "Done"
         except Exception as e:
             decky.logger.exception("prepare")
@@ -594,27 +565,29 @@ class Plugin:
                 found.append({"id": engine, "ours": engine in self.cfg["installed"]})
         return found
 
-    async def remove_all(self, engines):
-        """Deletes everything the plugin created and uninstalls the chosen browsers.
-        Returns the browsers that could not be uninstalled. Decky then removes the plugin itself."""
+    # Removing everything happens in steps, so the panel can show how far it is.
+
+    async def remove_browser(self, engine):
+        """Uninstalls one browser. Returns False if that did not work."""
         if self.job["running"]:
             raise RuntimeError("Wait until the browser is installed")
-        await self.clear_data()
-        failed = []
-        for engine in engines:
-            app = ENGINES[engine]
-            for scope in ("--user", "--system"):
-                if (await self._run("flatpak", "info", scope, app))[0] == 0:
-                    code, out, err = await self._run("flatpak", "uninstall", scope, "--noninteractive", "-y", app, timeout=600)
-                    if code:
-                        decky.logger.warning("flatpak uninstall %s: %s", app, (err or out)[-300:])
-                        failed.append(engine)
+        ok, app = True, ENGINES[engine]
+        for scope in ("--user", "--system"):
+            if (await self._run("flatpak", "info", scope, app))[0] == 0:
+                code, out, err = await self._run("flatpak", "uninstall", scope, "--noninteractive", "-y", app, timeout=600)
+                if code:
+                    decky.logger.warning("flatpak uninstall %s: %s", app, (err or out)[-300:])
+                    ok = False
+        return ok
+
+    async def remove_files(self):
+        """Deletes covers, settings and everything else the plugin wrote. Decky then removes the plugin itself."""
+        if self.job["running"]:
+            raise RuntimeError("Wait until the browser is installed")
         self.removed = True
-        for folder in {DIR, *(HOME / f[1] for f in FORMER)}:
-            shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(DIR, ignore_errors=True)
         SETUP.unlink(missing_ok=True)
         SETTINGS.unlink(missing_ok=True)
-        return failed
 
     async def set_sgdb_key(self, key):
         key = str(key or "").strip()
@@ -649,6 +622,29 @@ class Plugin:
                 decky.logger.exception("site icon")
         return out
 
+    async def icon(self, sid):
+        """A small picture for the lists: the site's own icon, fetched once. None if there is none."""
+        service = next(s for s in self._services() if s["id"] == sid)
+        dest = DIR / "art" / sid
+        find = lambda: next((p for p in sorted(dest.glob("site.*")) if p.stat().st_size < 400_000), None)
+        if not find() and sid not in self.no_icon:
+            self.no_icon.add(sid)  # asked once per start
+            try:
+                await self._helper("site", {"url": service["url"], "dest": str(dest)}, timeout=60)
+            except Exception as e:
+                decky.logger.info(f"icon of {sid}: {e}")
+        file = find()
+        return file and {"data": base64.b64encode(file.read_bytes()).decode(), "type": file.suffix[1:]}
+
+    async def layouts(self, kind):
+        """Steam's "Gamepad" templates for a type of gamepad, best first, as addresses Steam understands."""
+        name = str(kind).replace("steamcontroller_neptune", "neptune")
+        name = name if re.fullmatch(r"controller_[a-z0-9_]+", name) else "controller_generic"
+        wanted = [f"{n}_gamepad_joystick.vdf" for n in dict.fromkeys((name, "controller_xbox360", "controller_xboxone", "controller_generic"))]
+        folders = [HOME / p / "controller_base/templates" for p in (".steam/steam", ".local/share/Steam", ".steam/root")]
+        there = [w for w in wanted if any((f / w).is_file() for f in folders)]
+        return [f"template://{w}" for w in there or wanted[:1]]
+
     # ---------- updates ----------
 
     def _release(self):
@@ -675,3 +671,25 @@ class Plugin:
             found = await self._helper("update", {"repo": self._repo(), "current": self._version()})
             self.update_cache = (time.monotonic(), found)
         return found if found["available"] else None
+
+    async def check_browser(self, force=False):
+        """A newer version of the browser in use, as {engine, version, system}, or None."""
+        if not (force or self.cfg["updates"]) or self.job["running"]:
+            return None
+        engine = self.cfg["engine"]
+        at, known, found = self.browser_cache
+        if force or known != engine or time.monotonic() - at > 6 * 3600:
+            app, found = ENGINES[engine], None
+            for scope in ("--user", "--system"):
+                if (await self._run("flatpak", "info", scope, app))[0]:
+                    continue
+                code, out, err = await self._run("flatpak", "remote-ls", scope, "--updates", "--app", "--columns=application,version", timeout=120)
+                if code:
+                    raise RuntimeError("Could not check the browser: " + (err or out)[-200:])
+                for line in out.splitlines():
+                    name, _, version = line.strip().partition("\t")
+                    if name.strip() == app:
+                        found = {"engine": engine, "version": version.strip(), "system": scope == "--system"}
+                break
+            self.browser_cache = (time.monotonic(), engine, found)
+        return found

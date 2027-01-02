@@ -1,9 +1,11 @@
 import { ButtonItem, ConfirmModal, DialogButton, DropdownItem, Field, Focusable, Navigation, PanelSection, PanelSectionRow, SidebarNavigation, SliderField, ToggleField, showModal } from "@decky/ui";
-import { type ComponentType, type ReactNode, useMemo } from "react";
-import { type Kind, type Service, type Status, type Style, api, guard, say } from "./api";
+import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from "react";
+import { BROWSERS, type Kind, type Service, type Status, type Style, api, guard, say } from "./api";
+import { WithIcon } from "./icon";
+import { describe } from "./layouts";
 import { About, AddModal, KeyModal, RemoveModal, SiteModal } from "./modals";
 import { exists, launch } from "./steam";
-import { checkUpdate, inLibrary, installUpdate, prepare, refreshArt, run, toggleService, useFresh, useStore } from "./store";
+import { checkUpdate, fixLayouts, inLibrary, installUpdate, prepare, refreshArt, run, toggleService, useFresh, useStore } from "./store";
 
 export const ROUTE = "/watchdecky";
 type Place = "n" | "w" | "e" | "s";
@@ -52,7 +54,7 @@ function ServiceRow({ s, busy }: { s: Service; busy: boolean }) {
   const on = exists(s.appid);
   return (
     <Row>
-      <Field label={s.name} childrenContainerWidth="min">
+      <Field label={<WithIcon s={s} />} childrenContainerWidth="min">
         <Focusable flow-children="horizontal" style={{ display: "flex", gap: 10 }}>
           <DialogButton style={square} onClick={() => showModal(<SiteModal id={s.id} />)}><Gear /></DialogButton>
           <DialogButton style={{ ...square, fontSize: 22, fontWeight: 700, color: on ? "#59bf40" : undefined }} aria-label="In your library"
@@ -104,7 +106,28 @@ const Pair = ({ button, does }: { button: ReactNode; does: string }) => (
   </div>
 );
 
-function Controls({ st, busy }: PageProps) {
+/** Which Steam Input layout each service has. Without a gamepad layout, Steam sends keys and mouse movements instead. */
+function Layouts({ st, busy }: PageProps) {
+  const [now, setNow] = useState<[string, string][]>([]);
+  const mine = inLibrary(st);
+  useEffect(() => {
+    if (busy) return;
+    void guard(async () => setNow(await Promise.all(mine.map(async (s): Promise<[string, string]> => [s.name, await describe(s.appid!).catch(() => "Unknown")]))));
+  }, [busy, mine.length]);
+  return (
+    <PanelSection title="Gamepad layouts in Steam">
+      <Row>
+        <ButtonItem layout="below" disabled={busy || !mine.length} onClick={fixLayouts}
+          description="Use this if the right stick moves a mouse or some buttons do nothing. Gives all services Steam's Gamepad layout and replaces the ones they have. New services get it by themselves.">
+          Fix gamepad layouts
+        </ButtonItem>
+      </Row>
+      {now.map(([name, layout]) => <Row key={name}><Field focusable label={name} description={layout} /></Row>)}
+    </PanelSection>
+  );
+}
+
+function Controls({ st, busy, working }: PageProps) {
   const [practice] = inLibrary(st).filter((s) => s.controls);
   const mapped = buttons(st);
   return (
@@ -134,6 +157,7 @@ function Controls({ st, busy }: PageProps) {
           </Field>
         </Row>
       </PanelSection>
+      <Layouts st={st} busy={busy} working={working} />
       <PanelSection title="Closing">
         <Row>
           <DropdownItem label="Hold Start to close" description="Select + Start closes at once. In game streaming, hold both this long." disabled={busy} selectedOption={st.closeMs}
@@ -233,19 +257,29 @@ function BrowserPage({ st, busy, working }: PageProps) {
   );
 }
 
-function Updates({ st, busy }: PageProps) {
-  const { update } = useStore();
+function Updates({ st, busy, working }: PageProps) {
+  const { update, browserUpdate } = useStore();
   return (
-    <PanelSection title="Updates">
-      <Row><Field label="Version" focusable>{st.version}</Field></Row>
-      {update && <Row><ButtonItem layout="below" description={update.notes} onClick={installUpdate}>Install {update.version}</ButtonItem></Row>}
-      {st.canUpdate ? (
-        <>
-          <Row><ToggleField label="Check for updates" checked={st.updates} onChange={(v) => run(() => api.setUpdates(v))} /></Row>
-          <Row><ButtonItem layout="below" disabled={busy} onClick={checkUpdate}>Check now</ButtonItem></Row>
-        </>
-      ) : <Row><Field label="Updates are off" description="This copy was not installed from a GitHub release." /></Row>}
-    </PanelSection>
+    <>
+      <PanelSection title="WatchDecky">
+        <Row><Field label="Version" focusable>{st.version}</Field></Row>
+        {update && <Row><ButtonItem layout="below" description={update.notes} onClick={installUpdate}>Install {update.version}</ButtonItem></Row>}
+        {!st.canUpdate && <Row><Field focusable label="No updates for this copy" description="It was not installed from a GitHub release." /></Row>}
+      </PanelSection>
+      <PanelSection title="Browser">
+        {browserUpdate ? (
+          <Row>
+            {browserUpdate.system
+              ? <Field focusable label={`${BROWSERS[browserUpdate.engine]} ${browserUpdate.version}`} description="Your system installs it with its own updates." />
+              : <ButtonItem layout="below" disabled={busy || working} description={`${BROWSERS[browserUpdate.engine]} ${browserUpdate.version}. Your sign-ins stay.`} onClick={prepare}>Update browser</ButtonItem>}
+          </Row>
+        ) : <Row><Field focusable label={BROWSERS[st.engine]} description={st.ready ? "No newer version found." : "Not installed yet."} /></Row>}
+      </PanelSection>
+      <PanelSection title="Checking">
+        <Row><ToggleField label="Check for updates" description="Every few hours, and tells you about a new version of WatchDecky or the browser." checked={st.updates} onChange={(v) => run(() => api.setUpdates(v))} /></Row>
+        <Row><ButtonItem layout="below" disabled={busy || working} onClick={checkUpdate}>Check now</ButtonItem></Row>
+      </PanelSection>
+    </>
   );
 }
 

@@ -19,6 +19,7 @@
         "site.js",
         "keyboard.js",
         "touch.js",
+        "signin.js",
         "nav.js"
       ]
     },

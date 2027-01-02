@@ -87,6 +87,8 @@ fi
 grep -qs '"kind": "game"' -- "$DIR/services/$ID.site.json" && ARGS+=(--webrtc-ip-handling-policy=default)
 # Browsers do not take a gamepad press for a click and would block the windows it opens. Only where the site may lead anywhere.
 grep -qs '"blockLinks": false' -- "$DIR/services/$ID.site.json" && ARGS+=(--disable-popup-blocking)
+# Without this the browser shows a bar about the "debugging" that a real click on "Skip" takes.
+[[ "$ID" == youtube ]] && ARGS+=(--silent-debugger-extension-api)
 # Asks for the page that tablets or televisions get, by naming such a device. The browser version stays the real one.
 if [[ -n "$VIEW" ]]; then
   MAJOR="$(LC_ALL=C flatpak info "$APP" 2>/dev/null | sed -nE 's/^ *Version: *([0-9]+)\..*/\1/p' | head -n1)"

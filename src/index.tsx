@@ -1,21 +1,13 @@
 import { definePlugin, routerHook } from "@decky/api";
 import { ButtonItem, DialogButton, Field, Focusable, Navigation, PanelSection, PanelSectionRow, showModal, staticClasses } from "@decky/ui";
 import { useEffect, useState } from "react";
-import { api, guard, say } from "./api";
+import { BROWSERS, api, guard } from "./api";
+import { WithIcon } from "./icon";
 import { AboutModal } from "./modals";
 import { NEWS, isNews } from "./news";
 import { ROUTE, Settings } from "./pages";
-import { adoptShortcuts, launch } from "./steam";
-import { checkUpdate, inLibrary, installUpdate, prepare, refresh, run, stop, useFresh, useStore } from "./store";
-
-/** Finishes the move from a former name of this plugin. */
-async function adopt() {
-  const s = await api.status();
-  if (!s.adopt) return;
-  await adoptShortcuts(s.services.flatMap((x) => (x.appid ? [x.appid] : [])), s.script, s.dir);
-  await api.adopted();
-  say("Your services moved to WatchDecky.");
-}
+import { launch } from "./steam";
+import { checkUpdate, inLibrary, installUpdate, prepare, refresh, run, stop, useFresh, useStore, watchUpdates } from "./store";
 
 const open = (page: string) => {
   Navigation.CloseSideMenus();
@@ -30,7 +22,7 @@ const remembered = (key: string) => {
 /** The quick access panel: settings, updates, whatever needs attention right now, and a folded list to watch. */
 function Panel() {
   useFresh();
-  const { st, job, update, busy } = useStore();
+  const { st, job, update, browserUpdate, busy } = useStore();
   const [listOpen, setListOpen] = useState(() => remembered(LIST) === "open");
   useEffect(() => void guard(async () => {
     const s = await api.status();
@@ -80,6 +72,13 @@ function Panel() {
         ) : st.canUpdate && (
           <PanelSectionRow><ButtonItem layout="below" disabled={busy} description={`Version ${st.version}`} onClick={checkUpdate}>Check for updates</ButtonItem></PanelSectionRow>
         )}
+        {browserUpdate && !job?.running && (
+          <PanelSectionRow>
+            {browserUpdate.system
+              ? <Field label="Browser update" description={`${BROWSERS[browserUpdate.engine]} ${browserUpdate.version} is out. Your system installs it with its own updates.`} />
+              : <ButtonItem layout="below" disabled={busy} description={`${BROWSERS[browserUpdate.engine]} ${browserUpdate.version}. Your sign-ins stay.`} onClick={prepare}>Update browser</ButtonItem>}
+          </PanelSectionRow>
+        )}
       </PanelSection>
 
       {job?.error && <PanelSection><PanelSectionRow><Field label="Something went wrong" description={job.error} /></PanelSectionRow></PanelSection>}
@@ -89,7 +88,7 @@ function Panel() {
           <PanelSectionRow><ButtonItem layout="below" onClick={toggleList}>{listOpen ? "▾" : "▸"} Watch ({mine.length})</ButtonItem></PanelSectionRow>
           {listOpen && mine.map((s) => (
             <PanelSectionRow key={s.id}>
-              <ButtonItem layout="below" onClick={() => { Navigation.CloseSideMenus(); launch(s.appid!); }}>{s.name}</ButtonItem>
+              <ButtonItem layout="below" onClick={() => { Navigation.CloseSideMenus(); launch(s.appid!); }}><WithIcon s={s} /></ButtonItem>
             </PanelSectionRow>
           ))}
           {listOpen && !mine.length && <PanelSectionRow><Field label="Nothing here yet" description="Choose your services to get started." /></PanelSectionRow>}
@@ -106,7 +105,7 @@ const Icon = () => (
 );
 
 export default definePlugin(() => {
-  void guard(adopt);
+  const stopWatching = watchUpdates();
   routerHook.addRoute(ROUTE, () => <Settings />);
   return {
     name: "WatchDecky",
@@ -116,6 +115,7 @@ export default definePlugin(() => {
     onDismount() {
       routerHook.removeRoute(ROUTE);
       stop();
+      stopWatching();
     },
   };
 });

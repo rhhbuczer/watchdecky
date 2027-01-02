@@ -1,8 +1,10 @@
 /** Shown once in the panel after an update, until it is dismissed. */
 export const NEWS = {
-  version: "1.8.0",
+  version: "1.9.0",
   items: [
-    "New under Settings, Controls: show button actions on screen. Every press shows the button and what it did.",
+    "New services get Steam's Gamepad layout by themselves. For the ones you have, press Fix gamepad layouts under Settings, Controls.",
+    "Skip works on YouTube ads, and Netflix no longer loses presses while a row slides.",
+    "Services show the icons of their sites, and WatchDecky tells you when the browser has an update.",
   ],
 };
 

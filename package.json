@@ -1,6 +1,6 @@
 {
   "name": "watchdecky",
-  "version": "1.8.4",
+  "version": "1.9.0",
   "description": "Streaming services in Game Mode, controlled entirely with your gamepad.",
   "type": "module",
   "author": "buczer",

@@ -17,7 +17,9 @@ async function overview(appid: number): Promise<any> {
 
 export const exists = (appid?: number | null) => !!appid && !!appStore.GetAppOverviewByAppID(appid);
 
-const findCollection = (name = COLLECTION) => collectionStore.userCollections.find((c: any) => c.displayName === name);
+// Only for actions of the user, never while Steam starts: reading userCollections before Steam has loaded them fails,
+// and Steam then remembers the failure, which breaks the whole library until the next start.
+const findCollection = () => collectionStore.userCollections.find((c: any) => c.displayName === COLLECTION);
 
 async function addToCollection(appid: number) {
   const app = await overview(appid);
@@ -28,7 +30,7 @@ async function addToCollection(appid: number) {
   await c.Save();
 }
 
-const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", ico: "image/x-icon", svg: "image/svg+xml" };
+export const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp", ico: "image/x-icon", svg: "image/svg+xml" };
 
 type SiteIcon = { image: HTMLImageElement; w: number; h: number; color: [number, number, number]; full: boolean };
 
@@ -141,27 +143,12 @@ export async function addToLibrary(id: string, name: string, script: string, dir
 
 export async function removeFromLibrary(appid: number) {
   const app = appStore.GetAppOverviewByAppID(appid);
-  const c = findCollection();
-  if (app && c?.apps.has(appid)) {
+  const c = app && findCollection();
+  if (c?.apps.has(appid)) {
     c.RemoveApps([app]);
     await c.Save();
   }
   if (app) SteamClient.Apps.RemoveShortcut(appid);
-}
-
-/** Points shortcuts made under a former name of this plugin at it and moves them to the new collection. */
-export async function adoptShortcuts(appids: number[], script: string, dir: string) {
-  const former = ["VOD", "Streaming"].map((name) => findCollection(name)).filter(Boolean);
-  for (const appid of appids) {
-    const app = await overview(appid);
-    if (!app) continue;
-    SteamClient.Apps.SetShortcutExe(appid, script);
-    SteamClient.Apps.SetShortcutStartDir(appid, dir);
-    await addToCollection(appid);
-    for (const c of former) if (c.apps.has(appid)) c.RemoveApps([app]);
-  }
-  // Keep a collection that also holds something of the user's own.
-  for (const c of former) await (c.apps.size ? c.Save() : c.Delete());
 }
 
 /** Deletes the collection, unless it also holds something of the user's own. */

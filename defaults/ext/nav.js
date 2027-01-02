@@ -79,7 +79,7 @@
 
   // Advertising is never a target for the d-pad.
   const ADS = 'ytd-ad-slot-renderer,ytd-promoted-sparkles-web-renderer,#player-ads,.ytp-ad-player-overlay-layout,[href*="googleadservices.com"],[href*="doubleclick.net"]';
-  const SKIP_AD = '.ytp-skip-ad-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button';
+  const SKIP_AD = '.ytp-skip-ad-button,.ytp-skip-ad button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button';
 
   let cur = null, curRect = null, busy = false, controlsUntil = 0;
 
@@ -302,7 +302,7 @@
     if (keyboard.isSearch(cur)) { did('a', 'Search'); return openKeyboard(cur); }
     if (textField(cur)) { did('a', 'Type'); cur.focus(); cur.click(); return say('Keyboard: Steam +', '', 'x'); }
     watching() ? did('a', 'Choose') : leaving('a', cur.closest('a[href]') ? 'Open' : 'Choose');
-    cur.click();
+    hit(cur);
   }
 
   // ---------- player ----------
@@ -339,6 +339,14 @@
   }
 
   const skip = () => (NETFLIX ? find(SKIP) : find(SKIP_AD) || button(/^skip$|skip (intro|recap|ad|credits|opening)|next episode|pomiń|następny odcinek|überspringen|nächste folge|passer|épisode suivant|saltar|omitir|siguiente episodio|pular|próximo episódio/i));
+
+  /** Presses a button. YouTube's "Skip" only takes a real click, which the service worker makes. */
+  async function hit(el) {
+    if (!YOUTUBE || !el.matches(SKIP_AD)) return el.click();
+    const r = el.getBoundingClientRect();
+    const real = await chrome.runtime.sendMessage({ realClick: { x: r.left + r.width / 2, y: r.top + r.height / 2 } }).catch(() => false);
+    if (!real) el.click();
+  }
 
   // ---------- search ----------
   const keyboard = globalThis.watchDeckyKeyboard;
@@ -467,6 +475,10 @@
     up: ['ArrowUp', 38], down: ['ArrowDown', 40], left: ['ArrowLeft', 37], right: ['ArrowRight', 39], a: ['Enter', 13, 'OK'], back: ['Escape', 27, 'Back'],
     start: ['MediaPlayPause', 179, 'Play or pause'], lb: ['MediaRewind', 227, 'Rewind'], rb: ['MediaFastForward', 228, 'Fast forward'],
   };
+  // YouTube's TV page also knows the shoulder buttons of a gamepad, by the codes consoles use for them.
+  if (YOUTUBE) Object.assign(REMOTE, {
+    lb: ['', 0x8004, 'Previous'], rb: ['', 0x8005, 'Next'], lt: ['', 0x8006, 'Rewind'], rt: ['', 0x8007, 'Fast forward'], y: ['s', 83, 'Search'],
+  });
   function remote(a) { // presses a key of a television remote
     if (a === 'home') { leaving(a, 'Start page'); return goHome(); }
     if (!REMOTE[a]) return did(a, 'Nothing here');
@@ -479,9 +491,13 @@
   }
 
   // ---------- actions ----------
-  async function act(a) {
+  const waiting = [];
+  async function act(a, repeat = false) {
     if (TV && a !== 'r3' && !(mouse && a === 'a')) return remote(a);
-    if (busy) return;
+    if (busy) { // a row is still sliding: keep what was pressed for the moment it stops
+      if (!repeat && waiting.length < 3) waiting.push([a, performance.now()]);
+      return;
+    }
     busy = true;
     try {
       if (keyboard.active && a === 'r3') { // away with the keyboard, on with the pointer
@@ -504,7 +520,7 @@
       }
       if (a === 'back') return await back();
       if (watching()) {
-        if (a === 'y') { const s = skip(); did(a, s ? 'Skip' : 'Nothing to skip') || s || say('Nothing to skip'); return s?.click(); }
+        if (a === 'y') { const s = skip(); did(a, s ? 'Skip' : 'Nothing to skip') || s || say('Nothing to skip'); return s && hit(s); }
         if (a === 'lb') return seek(-10, a);
         if (a === 'rb') return seek(10, a);
         if (a === 'lt') return seek(-60, a);
@@ -517,7 +533,7 @@
         }
         if (a === 'a') {
           const c = NETFLIX ? find(CONT) : find(SKIP_AD);
-          if (c) { did(a, NETFLIX ? 'Continue watching' : 'Skip ad'); c.click(); } else { toggle(a); wake(); }
+          if (c) { did(a, NETFLIX ? 'Continue watching' : 'Skip ad'); await hit(c); } else { toggle(a); wake(); }
           return;
         }
         if (a === 'left') return seek(-10, a);
@@ -527,7 +543,7 @@
         return focus((NETFLIX && find('button[data-uia^="control-play-pause"]')) || first());
       }
       if (a === 'a') return press();
-      if (a === 'x') return fullscreen();
+      if (a === 'x') return NETFLIX ? did(a, 'Nothing here') : fullscreen(); // it would enlarge a trailer
       if (a === 'y') return await search();
       if (a === 'start') return toggle(a);
       if (/^(up|down|left|right)$/.test(a)) { did(a, 'Move'); return await move(a); }
@@ -537,7 +553,11 @@
       if (a === 'lb' || a === 'rb') did(a, 'Nothing here');
       if (a === 'lt' || a === 'rt') did(a, a === 'rt' ? 'Scroll down' : 'Scroll up');
       if (a === 'lt' || a === 'rt') scrollBy({ top: (a === 'rt' ? 1 : -1) * innerHeight * 0.8, behavior: 'smooth' });
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      const [next, at] = waiting.shift() || [];
+      if (next && performance.now() - at < 2500) act(next); else waiting.length = 0;
+    }
   }
 
   // ---------- gamepad ----------
@@ -592,7 +612,7 @@
   const REPEAT = new Set(['up', 'down', 'left', 'right', 'lb', 'rb']);
   const held = {}, lastPad = {};
   let startAt = 0, quitting = false, wakeAt = 0, autoAt = 0, adHint = false;
-  const fire = (a) => { if (performance.now() - userAt > 1500) refreshConfig(); userAt = performance.now(); lastPad[a] = performance.now(); act(a); };
+  const fire = (a, repeat = false) => { if (performance.now() - userAt > 1500) refreshConfig(); userAt = performance.now(); lastPad[a] = performance.now(); act(a, repeat); };
 
   const gaming = cached(() => GAME && (performance.now() < gameUntil || streaming()), 250);
   let gameOn = false;
@@ -645,7 +665,7 @@
       // While a film plays, a short press of confirm pauses and holding it plays at double speed.
       if (a === 'a' && !(a in held) && playing()) { held[a] = Infinity; speedAt = now + 450; continue; }
       if (!(a in held)) { held[a] = now + 420; fire(a); }
-      else if ((REPEAT.has(a) || (a === 'x' && keyboard.active)) && now > held[a]) { held[a] = now + 160; fire(a); }
+      else if ((REPEAT.has(a) || (a === 'x' && keyboard.active)) && now > held[a]) { held[a] = now + 160; fire(a, true); }
     }
     if (speedAt && now > speedAt) {
       if (!speeding) { speeding = true; send('fast'); }
@@ -705,12 +725,20 @@
   });
 
   // ---------- keyboard (when the Steam Input layout sends keys) ----------
+  const TOLD = 'watchdecky-layout';
+  let keys = 0;
   const KEY = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'a', Escape: 'back' };
   addEventListener('keydown', (e) => {
     const a = KEY[e.key];
     if (!a || !e.isTrusted || TV || gaming() || e.ctrlKey || e.altKey || e.metaKey || (typing() && a !== 'back' && !keyboard.active)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (performance.now() - (lastPad[a] || -1e9) < 80) return;
-    act(a);
+    // Keys but never a gamepad button: Steam uses a keyboard and mouse layout for this shortcut.
+    if (!Object.keys(lastPad).length && !e.repeat && ++keys === 4) {
+      let told = false;
+      try { told = sessionStorage.getItem(TOLD); sessionStorage.setItem(TOLD, 1); } catch {}
+      if (!told) say('Steam sends keys instead of your gamepad. Go to WatchDecky, Settings, Controls and press “Fix gamepad layouts”', '', '', 9000);
+    }
+    act(a, e.repeat);
   }, true);
 })();

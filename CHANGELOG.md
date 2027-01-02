@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.9.0
+
+- New services get Steam's *Gamepad* layout by themselves. Steam often chose a keyboard and mouse layout, so only some buttons worked. **Settings → Controls → Fix gamepad layouts** does the same for the services you already have, and a message tells you when a service still has the wrong one.
+- The skip button works on YouTube ads. YouTube only takes real clicks there, so the extension makes one when you press the button.
+- Netflix: presses made while a row slides are carried out afterwards instead of being lost, and the fullscreen button no longer enlarges trailers.
+- YouTube as TV: L1, R1, L2, R2 and search are sent as well (experimental).
+- Sign-in pages show how to open the Steam keyboard, and Select goes back to the start page from there as well.
+- The bottom button confirms by default. Your own choice stays.
+- Services show the icons of their sites.
+- WatchDecky also checks for updates of the browser and tells you once about each new version.
+- Removing WatchDecky shows what is being deleted, step by step, and then goes back to Decky.
+- Fixed: on devices that once had an early test version under another name, the Steam library could show an error after a fresh install.
+- README: questions and answers, and how to report a bug.
+
 ## 1.8.4
 
 - The Xbox layout is now called *Xbox / Steam Deck*, because the letters sit in the same places. On a Steam Deck, LB, RB, LT and RT are L1, R1, L2 and R2.

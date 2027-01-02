@@ -2,7 +2,8 @@
 // A kiosk window has no back button or tab strip, so a page outside the service would be a dead end.
 
 // "*" is among them while a site is open that may lead anywhere ("Stay on this site" is off).
-const patterns = chrome.runtime.getManifest().content_scripts.flatMap((c) => c.matches).map((m) => m.split('/')[2]);
+// The pages where signin.js runs alone belong to other companies, so they do not count as the service.
+const patterns = chrome.runtime.getManifest().content_scripts.filter((c) => c.js.at(-1) !== 'signin.js').flatMap((c) => c.matches).map((m) => m.split('/')[2]);
 const AD = /(^|\.)(doubleclick\.net|googleadservices\.com|googlesyndication\.com|adservice\.google\.[a-z.]+)$/;
 // Sign-in, consent and payment pages may live on other sites and stay reachable.
 const ACCOUNT_HOST = /(^|\.)(accounts\.google\.com|appleid\.apple\.com|facebook\.com|paypal\.com|disney\.com|go\.com|bamgrid\.com)$/;
@@ -111,3 +112,24 @@ async function windows(m, tab) {
 }
 // Not an async listener: its promise would count as an answer to every message.
 chrome.runtime.onMessage.addListener((m, sender) => { windows(m, sender.tab); });
+
+// YouTube ignores clicks made by a script on its "Skip" button. When the person presses the button for it, click there
+// the way the browser itself does. Only the manifest for YouTube holds the permission, and it is used for this moment only.
+async function realClick({ x, y }, tab) {
+  const target = { tabId: tab.id };
+  await chrome.debugger.attach(target, '1.3');
+  try {
+    const at = { x, y, button: 'left', clickCount: 1, pointerType: 'mouse' };
+    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { ...at, type: 'mouseMoved', button: 'none', clickCount: 0 });
+    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { ...at, type: 'mousePressed' });
+    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { ...at, type: 'mouseReleased' });
+  } finally {
+    await chrome.debugger.detach(target).catch(() => {});
+  }
+}
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (!m?.realClick) return false;
+  if (!chrome.debugger || sender.frameId !== 0 || !/^https:\/\/([a-z]+\.)?youtube\.com\//.test(sender.url || '')) { reply(false); return false; }
+  realClick(m.realClick, sender.tab).then(() => reply(true), (e) => { console.warn(e); reply(false); });
+  return true;
+});

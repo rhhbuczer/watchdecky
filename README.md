@@ -8,7 +8,7 @@ A [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader) plugin that 
 - A **WatchDecky** collection in your Steam library, with covers and icons from SteamGridDB
 - Runs on [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium-flatpak), or on Google Chrome if you prefer
 
-Built for Armada OS on the AYN Odin 3 (ARM64). x86-64 handhelds such as the Steam Deck should work, but are untested.
+Built for Armada OS on the AYN Odin 3 (ARM64). Briefly tested on a Steam Deck as well: it installs from the zip and YouTube works. Other x86-64 handhelds should work, but are untested.
 
 ## Install
 
@@ -21,7 +21,19 @@ You need [Decky Loader](https://decky.xyz). Armada OS comes with it.
 
 You only do this once: later versions are offered inside WatchDecky. If you prefer, install `WatchDecky.zip` from Decky's developer settings instead.
 
-The first service you open starts with a short, hands-on practice of the controls. It learns where your buttons sit, lets you choose which one confirms, and shows the symbols of a **retro handheld**, **Xbox / Steam Deck** or **PlayStation** gamepad. You can change all of that later under **Settings → Controls**.
+### The first start
+
+The first service you open begins with a short practice of the controls. **Please go through it once:** it learns where your buttons sit, lets you choose which one confirms (the bottom one unless you change it), and shows the symbols of a **retro handheld**, **Xbox / Steam Deck** or **PlayStation** gamepad.
+
+Chose something wrong? You can change all of it under **Settings → Controls**. **Reset buttons** there restores the defaults and starts the practice again the next time you open a service.
+
+### Signing in
+
+1. Tap the field with your finger.
+2. Press **Steam + the left button** to open the Steam keyboard: **Y** on a retro handheld, **X** on Xbox and Steam Deck, **□** on PlayStation.
+3. Type, and close the keyboard with the back button.
+
+Sign-in pages remind you of this at the top of the screen. For your safety, gamepad control stays away from the sign-in pages of Google, Apple, Microsoft and others, so use the touchscreen there. **Select** takes you back to the start page of the service, and holding Start closes it. A QR code or a sign-in code from your phone is often the easiest way, if the service offers one.
 
 ## Uninstall
 
@@ -45,11 +57,15 @@ Buttons go by their place, so this works the same on every gamepad.
 | Start | Pause; hold to close | Pause; hold to close |
 | Select + Start | Close at once | Close at once |
 
-The search keyboard opens by itself: confirm types, left deletes, top adds a space, R2 searches. The site's suggestions appear as a row above the keys: L1 and R1 step through them, confirm picks one. Back, R3 or a tap outside closes it. In other text fields, such as sign-in, use the Steam keyboard: Steam + the left button (X on Xbox, Y on a retro handheld, □ on PlayStation).
+The search keyboard opens by itself: confirm types, left deletes, top adds a space, R2 searches. The site's suggestions appear as a row above the keys: L1 and R1 step through them, confirm picks one. Back, R3 or a tap outside closes it. For other text fields, see [Signing in](#signing-in).
 
 To see what each button does, turn on **Settings → Controls → Show button actions on screen**. Every press then shows the button and its action, for example "R2 +1 min" or "Nothing here". A circle marks where you touch the screen and follows your finger. That also helps to check your gamepad, or to record a video. It stays quiet while you type and in games.
 
 Touch works as well: tap to open, swipe to scroll.
+
+### If the buttons act strangely
+
+If the right stick moves a mouse, or only some buttons work, Steam uses a keyboard and mouse layout for that shortcut. WatchDecky gives new services Steam's **Gamepad** layout by itself. For older ones press **Settings → Controls → Fix gamepad layouts**, or open the controller settings of the shortcut in Steam and choose **Gamepad** there.
 
 ## Your own sites
 
@@ -71,13 +87,14 @@ Every service has a tick, which puts it into your Steam library, and a gear with
 - **Page version** (experimental): asks the site for the page it gives to tablets or televisions. If something breaks, go back to *Computer*.
   - It does not work everywhere. Some services do not let you in as a television, for example TVP VOD and Player, and others may send you to their app.
   - YouTube works as TV at the moment, but can close that page to browsers at any time.
-  - TV pages only know the d-pad, confirm, back and Start, plus L1 and R1 where the page supports them. The rest of the button layout does nothing there.
+  - Netflix asks you to install its app instead, as tablet and as television.
+  - TV pages know the d-pad, confirm, back and Start. On YouTube, L1, R1, L2, R2 and search are sent too, but the page decides what they do. The rest of the button layout does nothing there.
   - The tablet page does not always look better than the normal one.
 
 ## Good to know
 
 - **Video quality.** Linux browsers only have software DRM, so most services limit them to SD or 720p. The plugin cannot change that.
-- **Support by the services.** Netflix has tailored navigation; the others use the generic one. Services may block Linux or change their pages at any time.
+- **Support by the services.** The controls were made for YouTube first, and work best there. Netflix has navigation of its own, so a few buttons act differently: for example, back leaves the film at once. The others use the generic one. Services may block Linux or change their pages at any time.
 - **Widevine.** Paid services need Google's proprietary Widevine module. It is not part of this repository. When you choose *Install browser*, the plugin downloads Google's official Chrome package, checks its SHA-256 and keeps only that module.
 - **Artwork.** By default a cover shows the site's own icon. Real artwork comes from SteamGridDB if this build includes a key (see below) or you add your own free one, and you can pick covers by hand with the SteamGridDB plugin.
 - **Ads.** The plugin blocks pages that ads open, not the ads themselves. Skippable ads can be skipped with A or Y once the service allows it.
@@ -86,11 +103,32 @@ Every service has a tick, which puts it into your Steam library, and a gear with
 
 See [SECURITY.md](SECURITY.md) for how your data is handled.
 
+## Questions
+
+**Is it safe to sign in?** You sign in on the page of each service, in a browser on your own device. WatchDecky never sees or stores your password. See [Safer sign-in](#about) for good habits.
+
+**Something worked and stopped. Why?** Services change their pages without notice. Check for an update of WatchDecky first, then report it.
+
+**A site does not work. What can I try?** Use the touchscreen, try another zoom, turn *Use controls* off in the settings of that service, or switch to Google Chrome under **Settings → Browser & privacy**.
+
+**Can I download films or block ads?** No. WatchDecky opens the websites as they are.
+
+## Report a bug
+
+[Open an issue](../../issues/new) and tell:
+
+- your device and system, for example Odin 3 with Armada OS
+- the version of WatchDecky, under **Settings → Updates**
+- the service, what you pressed and what happened
+- what **Settings → Controls → Gamepad layouts in Steam** shows for that service
+
+A short video with *Show button actions on screen* turned on helps a lot. Issues are public, so leave out names, email addresses and passwords.
+
 ## About
 
 Made by buczer with extensive help from Claude AI. Free and open source, provided as is. Use it at your own risk.
 
-**Your data.** WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons. Where *Stay on this site* is off, gamepad control also runs on the pages you reach from there, except on the sign-in pages of Google, Apple, Microsoft and others. Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
+**Your data.** WatchDecky has no tracking and never sends your data to its author. You sign in directly with each service. It connects to Flathub, Google, GitHub and SteamGridDB only for the browser, updates and covers, and to your services for their icons. Where *Stay on this site* is off, gamepad control also runs on the pages you reach from there, except on the sign-in pages of Google, Apple, Microsoft and others. Those only show how to open the keyboard. Don't take our word for it: read the code, or have an independent AI tool of your own choice check it for you.
 
 **Safer sign-in**
 

@@ -1,6 +1,6 @@
-import { ButtonItem, ConfirmModal, DropdownItem, TextField, ToggleField, showModal } from "@decky/ui";
-import { type ReactNode, useState } from "react";
-import { type Browser, type Engine, type Kind, type Service, type View, api, guard, say } from "./api";
+import { ButtonItem, ConfirmModal, DropdownItem, ModalRoot, Navigation, QuickAccessTab, TextField, ToggleField, showModal } from "@decky/ui";
+import { type ReactNode, useEffect, useState } from "react";
+import { BROWSERS, type Browser, type Engine, type Kind, type Service, type View, api, guard } from "./api";
 import { removeCollection, removeFromLibrary } from "./steam";
 import { removeService, run, useStore } from "./store";
 
@@ -40,26 +40,12 @@ export function AboutModal({ repo, closeModal }: { repo: string; closeModal?: ()
   );
 }
 
-export const BROWSERS: Record<Engine, string> = { chromium: "Chromium (ungoogled)", chrome: "Google Chrome" };
 
 export function RemoveModal({ browsers, services, closeModal }: { browsers: Browser[]; services: Service[]; closeModal?: () => void }) {
   const [chosen, setChosen] = useState<Engine[]>([]);
   return (
     <ConfirmModal strTitle="Remove WatchDecky?" strOKButtonText="Remove" bDestructiveWarning closeModal={closeModal} onCancel={closeModal}
-      onOK={() => guard(async () => {
-        closeModal?.();
-        for (const s of services) {
-          if (!s.appid) continue;
-          await removeFromLibrary(s.appid);
-          await api.setAppid(s.id, null);
-        }
-        await removeCollection();
-        const failed = await api.removeAll(chosen);
-        say(failed.length ? `Could not uninstall ${failed.map((f) => BROWSERS[f]).join(" and ")}. Remove it in Desktop Mode.` : "WatchDecky was removed.");
-        const backend = (window as any).DeckyBackend;
-        if (!backend) throw new Error("Everything is cleaned up. Now uninstall WatchDecky in the Decky settings.");
-        await backend.callable("utilities/uninstall_plugin")("WatchDecky");
-      })}>
+      onOK={() => { closeModal?.(); showModal(<Removing chosen={chosen} services={services} />); }}>
       <p>This deletes your shortcuts, the collection, sign-ins, covers and settings, and then the plugin itself. It cannot be undone.</p>
       {browsers.length > 0 && <p>Also uninstall:</p>}
       {browsers.map((b) => (
@@ -68,6 +54,62 @@ export function RemoveModal({ browsers, services, closeModal }: { browsers: Brow
           onChange={(on) => setChosen((c) => (on ? [...c, b.id] : c.filter((x) => x !== b.id)))} />
       ))}
     </ConfirmModal>
+  );
+}
+
+type Step = { label: string; state: "waiting" | "now" | "done" | "failed"; optional?: boolean; run: () => Promise<unknown> };
+const MARKS = { waiting: "○", now: "…", done: "✓", failed: "✕" };
+
+/** Removes everything step by step and shows how far it is. */
+function Removing({ chosen, services, closeModal }: { chosen: Engine[]; services: Service[]; closeModal?: () => void }) {
+  const [steps, setSteps] = useState<Step[]>(() => [
+    ...services.filter((s) => s.appid).map((s) => ({ label: `Shortcut: ${s.name}`, run: async () => { await removeFromLibrary(s.appid!); await api.setAppid(s.id, null); } })),
+    { label: "WatchDecky collection", run: removeCollection },
+    { label: "Sign-ins and browsing data", run: api.clearData },
+    ...chosen.map((b) => ({ label: `${BROWSERS[b]} (may take a minute)`, optional: true, run: async () => { if (!(await api.removeBrowser(b))) throw new Error("Remove it in Desktop Mode."); } })),
+    { label: "Covers and settings", run: api.removeFiles },
+  ].map((s) => ({ ...s, state: "waiting" as const })));
+  const [end, setEnd] = useState("");
+  const done = steps.filter((s) => s.state === "done" || s.state === "failed").length;
+
+  useEffect(() => void (async () => {
+    const mark = (n: number, state: Step["state"], note = "") => setSteps((all) => all.map((s, i) => (i === n ? { ...s, state, label: s.label.replace(" (may take a minute)", state === "now" ? "$&" : "") + note } : s)));
+    for (const [n, step] of steps.entries()) {
+      mark(n, "now");
+      try {
+        await step.run();
+        mark(n, "done");
+      } catch (e) {
+        mark(n, "failed", `. ${e instanceof Error ? e.message : e}`);
+        // A browser may stay behind. Anything else has to be gone before the plugin that could remove it is.
+        if (!step.optional) return setEnd("Stopped here. Solve this and choose Remove WatchDecky again. Press back to close.");
+      }
+    }
+    const backend = (window as any).DeckyBackend;
+    if (!backend) return setEnd("Everything is cleaned up. Now uninstall WatchDecky in the Decky settings.");
+    setEnd("Removing the plugin and going back to Decky…");
+    await new Promise((r) => setTimeout(r, 2500));
+    // Leave the plugin's own pages first: they are about to disappear. Decky's list then opens without WatchDecky.
+    closeModal?.();
+    Navigation.Navigate("/library/home");
+    await guard(() => backend.callable("utilities/uninstall_plugin")("WatchDecky"));
+    setTimeout(() => Navigation.OpenQuickAccessMenu(QuickAccessTab.Decky), 1200);
+  })(), []);
+
+  return (
+    <ModalRoot bDisableBackgroundDismiss bHideCloseIcon closeModal={end ? closeModal : () => undefined}>
+      <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 12 }}>Removing WatchDecky</div>
+      <div style={{ height: 8, borderRadius: 4, background: "#fff2", overflow: "hidden" }}>
+        <div style={{ height: "100%", width: `${(done / steps.length) * 100}%`, background: "#59bf40", transition: "width .4s" }} />
+      </div>
+      <div style={{ margin: "6px 0 14px", fontSize: 13, opacity: 0.7 }}>{done} of {steps.length}</div>
+      {steps.map((s, i) => (
+        <div key={i} style={{ display: "flex", gap: 10, padding: "3px 0", opacity: s.state === "waiting" ? 0.5 : 1, fontWeight: s.state === "now" ? 700 : 400 }}>
+          <span style={{ width: 18, color: s.state === "failed" ? "#ff6b5e" : "#59bf40" }}>{MARKS[s.state]}</span>{s.label}
+        </div>
+      ))}
+      {end && <p>{end}</p>}
+    </ModalRoot>
   );
 }
 
